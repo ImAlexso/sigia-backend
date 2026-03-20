@@ -5,6 +5,7 @@ import com.tfg.incidenciasbackend.dto.message.IncidentMessageResponse;
 import com.tfg.incidenciasbackend.service.IncidentMessageService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -16,6 +17,7 @@ public class IncidentMessageController {
 
     private final IncidentMessageService incidentMessageService;
 
+    @PreAuthorize("isAuthenticated()")
     @PostMapping
     public IncidentMessageResponse addMessage(
             @PathVariable Long incidentId,
@@ -24,6 +26,7 @@ public class IncidentMessageController {
         return incidentMessageService.addMessage(incidentId, request);
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     public List<IncidentMessageResponse> getMessagesByIncidentId(@PathVariable Long incidentId) {
         return incidentMessageService.getMessagesByIncidentId(incidentId);

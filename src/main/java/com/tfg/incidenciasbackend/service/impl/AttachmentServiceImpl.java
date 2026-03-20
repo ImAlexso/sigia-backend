@@ -1,24 +1,28 @@
 package com.tfg.incidenciasbackend.service.impl;
 
 import com.tfg.incidenciasbackend.common.enums.AttachmentType;
+import com.tfg.incidenciasbackend.common.enums.IncidentEventType;
 import com.tfg.incidenciasbackend.dto.attachment.AttachmentResponse;
 import com.tfg.incidenciasbackend.entity.Attachment;
 import com.tfg.incidenciasbackend.entity.Incident;
+import com.tfg.incidenciasbackend.entity.IncidentEvent;
 import com.tfg.incidenciasbackend.entity.User;
+import com.tfg.incidenciasbackend.exception.BadRequestException;
 import com.tfg.incidenciasbackend.exception.ResourceNotFoundException;
 import com.tfg.incidenciasbackend.repository.AttachmentRepository;
+import com.tfg.incidenciasbackend.repository.IncidentEventRepository;
 import com.tfg.incidenciasbackend.repository.IncidentRepository;
-import com.tfg.incidenciasbackend.repository.UserRepository;
 import com.tfg.incidenciasbackend.service.AttachmentService;
+import com.tfg.incidenciasbackend.service.AuthorizationService;
 import com.tfg.incidenciasbackend.service.BlobStorageService;
+import com.tfg.incidenciasbackend.service.CurrentUserService;
+import com.tfg.incidenciasbackend.service.azure.AzureBlobService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
-import com.tfg.incidenciasbackend.common.enums.IncidentEventType;
-import com.tfg.incidenciasbackend.entity.IncidentEvent;
-import com.tfg.incidenciasbackend.repository.IncidentEventRepository;
-import com.tfg.incidenciasbackend.service.azure.AzureBlobService;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -26,11 +30,12 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AttachmentServiceImpl implements AttachmentService {
 
+    private final AuthorizationService authorizationService;
+    private final CurrentUserService currentUserService;
     private final AzureBlobService azureBlobService;
     private final IncidentEventRepository incidentEventRepository;
     private final AttachmentRepository attachmentRepository;
     private final IncidentRepository incidentRepository;
-    private final UserRepository userRepository;
     private final BlobStorageService blobStorageService;
 
     @Override
@@ -39,8 +44,22 @@ public class AttachmentServiceImpl implements AttachmentService {
         Incident incident = incidentRepository.findById(incidentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
 
-        User uploadedBy = userRepository.findById(1L)
-                .orElseThrow(() -> new ResourceNotFoundException("Default user not found"));
+        User currentUser = currentUserService.getCurrentUser();
+
+        authorizationService.validateIncidentAccess(currentUser, incident);
+
+        if (attachmentType == AttachmentType.TECHNICIAN_EVIDENCE
+                && !authorizationService.isTechnician(currentUser)
+                && !authorizationService.isManager(currentUser)
+                && !authorizationService.isAdmin(currentUser)) {
+            throw new BadRequestException("Only technicians, managers or admins can upload technician evidence");
+        }
+
+        if (attachmentType == AttachmentType.MANAGER_EVIDENCE
+                && !authorizationService.isManager(currentUser)
+                && !authorizationService.isAdmin(currentUser)) {
+            throw new BadRequestException("Only managers or admins can upload manager evidence");
+        }
 
         String blobName = "incidents/" + incidentId + "/" + UUID.randomUUID() + "-" + file.getOriginalFilename();
 
@@ -48,7 +67,7 @@ public class AttachmentServiceImpl implements AttachmentService {
 
         Attachment attachment = new Attachment();
         attachment.setIncident(incident);
-        attachment.setUploadedBy(uploadedBy);
+        attachment.setUploadedBy(currentUser);
         attachment.setAttachmentType(attachmentType);
         attachment.setBlobName(blobName);
         attachment.setOriginalFileName(file.getOriginalFilename());
@@ -57,50 +76,89 @@ public class AttachmentServiceImpl implements AttachmentService {
         attachment.setIsDeleted(false);
 
         Attachment saved = attachmentRepository.save(attachment);
+
         createEvent(
                 incident,
                 IncidentEventType.ATTACHMENT_UPLOADED,
                 "Adjunto subido: " + saved.getOriginalFileName(),
-                uploadedBy
+                currentUser
         );
 
-        return new AttachmentResponse(
-                saved.getId(),
-                saved.getIncident().getId(),
-                saved.getOriginalFileName(),
-                saved.getContentType(),
-                saved.getFileSize(),
-                saved.getUploadedBy().getEmail(),
-                saved.getAttachmentType().name()
-        );
-    }
-
-    private void createEvent(Incident incident, IncidentEventType type, String description, User user) {
-
-        IncidentEvent event = new IncidentEvent();
-        event.setIncident(incident);
-        event.setPerformedBy(user);
-        event.setEventType(type);
-        event.setEventDescription(description);
-        event.setCreatedAt(java.time.LocalDateTime.now());
-
-        incidentEventRepository.save(event);
+        return mapToResponse(saved);
     }
 
     @Override
-    public String getDownloadUrl(Long attachmentId) {
+    public String getDownloadUrl(Long incidentId, Long attachmentId) {
+
         Attachment attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Attachment not found"));
 
+        if (!attachment.getIncident().getId().equals(incidentId)) {
+            throw new BadRequestException("Attachment does not belong to the incident");
+        }
+
+        User currentUser = currentUserService.getCurrentUser();
+
+        authorizationService.validateIncidentAccess(currentUser, attachment.getIncident());
+
+        if (attachment.getIsDeleted()) {
+            throw new ResourceNotFoundException("Attachment not found");
+        }
+
         return azureBlobService.generateDownloadSasUrl(attachment.getBlobName());
     }
+
     @Override
     public List<AttachmentResponse> getAttachmentsByIncidentId(Long incidentId) {
 
+        Incident incident = incidentRepository.findById(incidentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
+
+        User currentUser = currentUserService.getCurrentUser();
+
+        authorizationService.validateIncidentAccess(currentUser, incident);
+
         return attachmentRepository.findByIncidentId(incidentId)
                 .stream()
+                .filter(att -> !att.getIsDeleted())
                 .map(this::mapToResponse)
                 .toList();
+    }
+
+    @Override
+    public void deleteAttachment(Long incidentId, Long attachmentId) {
+
+        Attachment attachment = attachmentRepository.findById(attachmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Attachment not found"));
+
+        if (!attachment.getIncident().getId().equals(incidentId)) {
+            throw new BadRequestException("Attachment does not belong to the incident");
+        }
+
+        User currentUser = currentUserService.getCurrentUser();
+
+        authorizationService.validateIncidentAccess(currentUser, attachment.getIncident());
+
+        if (!authorizationService.isManager(currentUser) && !authorizationService.isAdmin(currentUser)) {
+            throw new AccessDeniedException("You are not allowed to delete attachments");
+        }
+
+        if (attachment.getIsDeleted()) {
+            throw new BadRequestException("Attachment already deleted");
+        }
+
+        attachment.setIsDeleted(true);
+        attachment.setDeletedAt(LocalDateTime.now());
+        attachment.setDeletedBy(currentUser);
+
+        attachmentRepository.save(attachment);
+
+        createEvent(
+                attachment.getIncident(),
+                IncidentEventType.ATTACHMENT_DELETED,
+                "Adjunto eliminado: " + attachment.getOriginalFileName(),
+                currentUser
+        );
     }
 
     private AttachmentResponse mapToResponse(Attachment attachment) {
@@ -115,4 +173,14 @@ public class AttachmentServiceImpl implements AttachmentService {
         );
     }
 
+    private void createEvent(Incident incident, IncidentEventType type, String description, User user) {
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(type);
+        event.setEventDescription(description);
+        event.setCreatedAt(LocalDateTime.now());
+
+        incidentEventRepository.save(event);
+    }
 }

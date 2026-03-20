@@ -13,9 +13,12 @@ import com.tfg.incidenciasbackend.repository.IncidentEventRepository;
 import com.tfg.incidenciasbackend.repository.IncidentMessageRepository;
 import com.tfg.incidenciasbackend.repository.IncidentRepository;
 import com.tfg.incidenciasbackend.repository.UserRepository;
+import com.tfg.incidenciasbackend.service.AuthorizationService;
+import com.tfg.incidenciasbackend.service.CurrentUserService;
 import com.tfg.incidenciasbackend.service.IncidentMessageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import com.tfg.incidenciasbackend.exception.BadRequestException;
 
 import java.util.List;
 
@@ -23,6 +26,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class IncidentMessageServiceImpl implements IncidentMessageService {
 
+    private final AuthorizationService authorizationService;
+    private final CurrentUserService currentUserService;
     private final IncidentEventRepository incidentEventRepository;
     private final IncidentRepository incidentRepository;
     private final IncidentMessageRepository incidentMessageRepository;
@@ -30,32 +35,58 @@ public class IncidentMessageServiceImpl implements IncidentMessageService {
 
     @Override
     public IncidentMessageResponse addMessage(Long incidentId, CreateIncidentMessageRequest request) {
+
         Incident incident = incidentRepository.findById(incidentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
 
-        User author = userRepository.findById(1L)
-                .orElseThrow(() -> new ResourceNotFoundException("Default user not found"));
+        User currentUser = currentUserService.getCurrentUser();
+
+        // 🔐 VALIDAR ACCESO AL INCIDENTE
+        authorizationService.validateIncidentAccess(currentUser, incident);
+
+        // 🚫 USER NO PUEDE CREAR MENSAJES INTERNOS
+        if (request.isInternal() && authorizationService.isEndUser(currentUser)) {
+            throw new BadRequestException("End users cannot create internal messages");
+        }
 
         IncidentMessage message = new IncidentMessage();
         message.setIncident(incident);
-        message.setAuthor(author);
+        message.setAuthor(currentUser);
         message.setMessage(request.getMessage());
         message.setVisibility(request.isInternal() ? MessageVisibility.INTERNAL : MessageVisibility.PUBLIC);
 
         IncidentMessage saved = incidentMessageRepository.save(message);
+
         createEvent(
                 incident,
                 IncidentEventType.MESSAGE_ADDED,
                 "Nuevo mensaje añadido",
-                author
+                currentUser
         );
+
         return mapToResponse(saved);
     }
 
     @Override
     public List<IncidentMessageResponse> getMessagesByIncidentId(Long incidentId) {
+
+        Incident incident = incidentRepository.findById(incidentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
+
+        User currentUser = currentUserService.getCurrentUser();
+
+        // 🔐 VALIDAR ACCESO
+        authorizationService.validateIncidentAccess(currentUser, incident);
+
         return incidentMessageRepository.findByIncidentId(incidentId)
                 .stream()
+                // 🚫 USER NO VE MENSAJES INTERNOS
+                .filter(msg -> {
+                    if (msg.getVisibility() == MessageVisibility.INTERNAL) {
+                        return !authorizationService.isEndUser(currentUser);
+                    }
+                    return true;
+                })
                 .map(this::mapToResponse)
                 .toList();
     }

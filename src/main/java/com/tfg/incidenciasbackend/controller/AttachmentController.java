@@ -4,6 +4,7 @@ import com.tfg.incidenciasbackend.common.enums.AttachmentType;
 import com.tfg.incidenciasbackend.dto.attachment.AttachmentResponse;
 import com.tfg.incidenciasbackend.service.AttachmentService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -16,6 +17,7 @@ public class AttachmentController {
 
     private final AttachmentService attachmentService;
 
+    @PreAuthorize("isAuthenticated()")
     @PostMapping
     public AttachmentResponse uploadAttachment(
             @PathVariable Long incidentId,
@@ -25,18 +27,29 @@ public class AttachmentController {
         return attachmentService.uploadAttachment(incidentId, file, type);
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/{attachmentId}/download-url")
     public String getDownloadUrl(
             @PathVariable Long incidentId,
             @PathVariable Long attachmentId
     ) {
-        return attachmentService.getDownloadUrl(attachmentId);
+        return attachmentService.getDownloadUrl(incidentId, attachmentId);
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     public List<AttachmentResponse> getAttachmentsByIncidentId(
             @PathVariable Long incidentId
     ) {
         return attachmentService.getAttachmentsByIncidentId(incidentId);
+    }
+
+    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
+    @DeleteMapping("/{attachmentId}")
+    public void deleteAttachment(
+            @PathVariable Long incidentId,
+            @PathVariable Long attachmentId
+    ) {
+        attachmentService.deleteAttachment(incidentId, attachmentId);
     }
 }

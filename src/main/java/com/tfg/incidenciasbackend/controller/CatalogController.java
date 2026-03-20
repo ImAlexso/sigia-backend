@@ -6,6 +6,7 @@ import com.tfg.incidenciasbackend.dto.catalog.PriorityResponse;
 import com.tfg.incidenciasbackend.dto.catalog.TeamResponse;
 import com.tfg.incidenciasbackend.service.CatalogService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -17,21 +18,25 @@ public class CatalogController {
 
     private final CatalogService catalogService;
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/categories")
     public List<CategoryResponse> getCategories() {
         return catalogService.getCategories();
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/priorities")
     public List<PriorityResponse> getPriorities() {
         return catalogService.getPriorities();
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/statuses")
     public List<IncidentStatusResponse> getStatuses() {
         return catalogService.getStatuses();
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/teams")
     public List<TeamResponse> getTeams() {
         return catalogService.getTeams();

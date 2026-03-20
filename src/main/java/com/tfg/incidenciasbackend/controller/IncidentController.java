@@ -4,6 +4,7 @@ import com.tfg.incidenciasbackend.dto.incident.*;
 import com.tfg.incidenciasbackend.service.IncidentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -15,16 +16,19 @@ public class IncidentController {
 
     private final IncidentService incidentService;
 
+    @PreAuthorize("hasAnyRole('USER','MANAGER','ADMIN')")
     @PostMapping
     public IncidentResponse createIncident(@Valid @RequestBody CreateIncidentRequest request) {
         return incidentService.createIncident(request);
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/{id}")
     public IncidentResponse getIncidentById(@PathVariable Long id) {
         return incidentService.getIncidentById(id);
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     public PagedIncidentResponse getAllIncidents(
             @RequestParam(required = false) String status,
@@ -35,16 +39,19 @@ public class IncidentController {
         return incidentService.getAllIncidents(status, priority, page, size);
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/{id}/events")
     public List<IncidentEventResponse> getEventsByIncidentId(@PathVariable Long id) {
         return incidentService.getEventsByIncidentId(id);
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/{id}/detail")
     public IncidentDetailResponse getIncidentDetailById(@PathVariable Long id) {
         return incidentService.getIncidentDetailById(id);
     }
 
+    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     @PatchMapping("/{id}/status")
     public IncidentResponse updateIncidentStatus(
             @PathVariable Long id,
@@ -53,6 +60,7 @@ public class IncidentController {
         return incidentService.updateIncidentStatus(id, request);
     }
 
+    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     @PatchMapping("/{id}/priority")
     public IncidentResponse updateIncidentPriority(
             @PathVariable Long id,
@@ -61,6 +69,7 @@ public class IncidentController {
         return incidentService.updateIncidentPriority(id, request);
     }
 
+    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     @PatchMapping("/{id}/team")
     public IncidentResponse updateIncidentTeam(
             @PathVariable Long id,
@@ -69,6 +78,7 @@ public class IncidentController {
         return incidentService.updateIncidentTeam(id, request);
     }
 
+    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     @PatchMapping("/{id}/assign-technician")
     public IncidentResponse assignTechnician(
             @PathVariable Long id,
@@ -77,11 +87,13 @@ public class IncidentController {
         return incidentService.assignTechnician(id, request);
     }
 
+    @PreAuthorize("hasAnyRole('TECHNICIAN','MANAGER','ADMIN')")
     @PatchMapping("/{id}/resolve")
     public IncidentResponse resolveIncident(@PathVariable Long id) {
         return incidentService.resolveIncident(id);
     }
 
+    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     @PatchMapping("/{id}/close")
     public IncidentResponse closeIncident(@PathVariable Long id) {
         return incidentService.closeIncident(id);

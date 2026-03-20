@@ -9,6 +9,10 @@ import java.util.List;
 public interface AttachmentService {
 
     AttachmentResponse uploadAttachment(Long incidentId, MultipartFile file, AttachmentType attachmentType);
-    String getDownloadUrl(Long attachmentId);
+
+    String getDownloadUrl(Long incidentId, Long attachmentId);
+
     List<AttachmentResponse> getAttachmentsByIncidentId(Long incidentId);
+
+    void deleteAttachment(Long incidentId, Long attachmentId);
 }
