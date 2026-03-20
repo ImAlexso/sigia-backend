@@ -1,0 +1,47 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: incidencias-backend
+
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+security:
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration: 86400000
+
+azure:
+  storage:
+    blob:
+      connection-string: ${AZURE_BLOB_CONNECTION_STRING}
+      container-name: ${AZURE_BLOB_CONTAINER}
+
+logging:
+  level:
+    root: INFO
+    org.springframework.security: INFO
+    com.tfg.incidenciasbackend: DEBUG
