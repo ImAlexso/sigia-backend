@@ -11,10 +11,6 @@ import lombok.Setter;
 @Table(name = "teams")
 public class Team extends AuditableEntity {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
     @Column(name = "name", nullable = false, length = 100, unique = true)
     private String name;
 
