@@ -11,6 +11,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "incidents")
@@ -53,4 +54,10 @@ public class Incident extends AuditableEntity {
     @ManyToOne(optional = false)
     @JoinColumn(name = "status_id", nullable = false)
     private IncidentStatus status;
+
+    @Column(name = "resolved_at")
+    private LocalDateTime resolvedAt;
+
+    @Column(name = "closed_at")
+    private LocalDateTime closedAt;
 }

@@ -1,25 +1,38 @@
 package com.tfg.incidenciasbackend.service.impl;
 
-import com.tfg.incidenciasbackend.dto.incident.CreateIncidentRequest;
-import com.tfg.incidenciasbackend.dto.incident.IncidentResponse;
+import com.tfg.incidenciasbackend.common.enums.IncidentEventType;
+import com.tfg.incidenciasbackend.dto.attachment.AttachmentResponse;
+import com.tfg.incidenciasbackend.dto.incident.*;
+import com.tfg.incidenciasbackend.dto.message.IncidentMessageResponse;
 import com.tfg.incidenciasbackend.entity.*;
+import com.tfg.incidenciasbackend.exception.ResourceNotFoundException;
 import com.tfg.incidenciasbackend.repository.*;
 import com.tfg.incidenciasbackend.service.IncidentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import com.tfg.incidenciasbackend.dto.incident.IncidentListResponse;
 import java.util.List;
-
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import com.tfg.incidenciasbackend.dto.incident.UpdateIncidentStatusRequest;
+import java.time.LocalDateTime;
 import java.util.UUID;
+import com.tfg.incidenciasbackend.dto.incident.UpdateIncidentPriorityRequest;
+import com.tfg.incidenciasbackend.dto.incident.UpdateIncidentTeamRequest;
+import com.tfg.incidenciasbackend.dto.incident.AssignTechnicianRequest;
+import com.tfg.incidenciasbackend.exception.BadRequestException;
 
 @Service
 @RequiredArgsConstructor
 public class IncidentServiceImpl implements IncidentService {
 
+    private final IncidentStatusRepository incidentStatusRepository;
+    private final IncidentMessageRepository incidentMessageRepository;
+    private final AttachmentRepository attachmentRepository;
+    private final IncidentEventRepository incidentEventRepository;
     private final IncidentRepository incidentRepository;
     private final CategoryRepository categoryRepository;
     private final PriorityRepository priorityRepository;
-    private final IncidentStatusRepository statusRepository;
     private final TeamRepository teamRepository;
     private final UserRepository userRepository;
 
@@ -27,19 +40,19 @@ public class IncidentServiceImpl implements IncidentService {
     public IncidentResponse createIncident(CreateIncidentRequest request) {
 
         Category category = categoryRepository.findById(request.getCategoryId())
-                .orElseThrow(() -> new RuntimeException("Category not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Category not found"));
 
         Priority priority = priorityRepository.findById(request.getPriorityId())
-                .orElseThrow(() -> new RuntimeException("Priority not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Priority not found"));
 
-        IncidentStatus status = statusRepository.findById(1L)
-                .orElseThrow(() -> new RuntimeException("Default status not found"));
+        IncidentStatus status = incidentStatusRepository.findById(1L)
+                .orElseThrow(() -> new ResourceNotFoundException("Default status not found"));
 
         Team defaultTeam = teamRepository.findById(1L)
-                .orElseThrow(() -> new RuntimeException("Default team not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Default Team not found"));
 
         User createdBy = userRepository.findById(1L)
-                .orElseThrow(() -> new RuntimeException("Default user not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Default User not found"));
 
         Incident incident = new Incident();
         incident.setReferenceCode(generateReferenceCode());
@@ -52,6 +65,12 @@ public class IncidentServiceImpl implements IncidentService {
         incident.setCreatedBy(createdBy);
 
         Incident saved = incidentRepository.save(incident);
+        createEvent(
+                saved,
+                IncidentEventType.INCIDENT_CREATED,
+                "Incidencia creada",
+                createdBy
+        );
 
         return mapToResponse(saved);
     }
@@ -59,7 +78,7 @@ public class IncidentServiceImpl implements IncidentService {
     @Override
     public IncidentResponse getIncidentById(Long id) {
         Incident incident = incidentRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Incident not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
 
         return mapToResponse(incident);
     }
@@ -82,12 +101,32 @@ public class IncidentServiceImpl implements IncidentService {
                 incident.getStatus().getName()
         );
     }
+
     @Override
-    public List<IncidentListResponse> getAllIncidents() {
-        return incidentRepository.findAll()
-                .stream()
-                .map(this::mapToListResponse)
-                .toList();
+    public PagedIncidentResponse getAllIncidents(String status, String priority, int page, int size) {
+
+        Pageable pageable = PageRequest.of(page, size);
+        Page<Incident> incidentsPage;
+
+        if (status != null && priority != null) {
+            incidentsPage = incidentRepository.findByStatusNameAndPriorityName(status, priority, pageable);
+        } else if (status != null) {
+            incidentsPage = incidentRepository.findByStatusName(status, pageable);
+        } else if (priority != null) {
+            incidentsPage = incidentRepository.findByPriorityName(priority, pageable);
+        } else {
+            incidentsPage = incidentRepository.findAll(pageable);
+        }
+
+        return new PagedIncidentResponse(
+                incidentsPage.getContent().stream()
+                        .map(this::mapToListResponse)
+                        .toList(),
+                incidentsPage.getTotalElements(),
+                incidentsPage.getTotalPages(),
+                incidentsPage.getNumber(),
+                incidentsPage.getSize()
+        );
     }
 
     private IncidentListResponse mapToListResponse(Incident incident) {
@@ -99,5 +138,399 @@ public class IncidentServiceImpl implements IncidentService {
                 incident.getPriority().getName(),
                 incident.getCurrentTeam().getName()
         );
+    }
+
+    private void createEvent(Incident incident, IncidentEventType type, String description, User user) {
+
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(type);
+        event.setEventDescription(description);
+        event.setCreatedAt(java.time.LocalDateTime.now());
+
+        incidentEventRepository.save(event);
+    }
+
+    @Override
+    public List<IncidentEventResponse> getEventsByIncidentId(Long incidentId) {
+        return incidentEventRepository.findByIncidentIdOrderByCreatedAtDesc(incidentId)
+                .stream()
+                .map(this::mapToEventResponse)
+                .toList();
+    }
+
+    private IncidentEventResponse mapToEventResponse(IncidentEvent event) {
+        return new IncidentEventResponse(
+                event.getId(),
+                event.getIncident().getId(),
+                event.getEventType().name(),
+                event.getEventDescription(),
+                event.getPerformedBy().getEmail(),
+                event.getCreatedAt()
+        );
+    }
+
+    @Override
+    public IncidentDetailResponse getIncidentDetailById(Long id) {
+        Incident incident = incidentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
+
+        List<IncidentMessageResponse> messages = incidentMessageRepository.findByIncidentId(id)
+                .stream()
+                .map(this::mapToMessageResponse)
+                .toList();
+
+        List<AttachmentResponse> attachments = attachmentRepository.findByIncidentId(id)
+                .stream()
+                .map(this::mapToAttachmentResponse)
+                .toList();
+
+        List<IncidentEventResponse> events = incidentEventRepository.findByIncidentIdOrderByCreatedAtDesc(id)
+                .stream()
+                .map(this::mapToEventResponse)
+                .toList();
+
+        return new IncidentDetailResponse(
+                incident.getId(),
+                incident.getReferenceCode(),
+                incident.getTitle(),
+                incident.getDescription(),
+                incident.getCreatedBy().getEmail(),
+                incident.getAssignedTechnician() != null ? incident.getAssignedTechnician().getEmail() : null,
+                incident.getCurrentTeam().getName(),
+                incident.getCategory().getName(),
+                incident.getPriority().getName(),
+                incident.getStatus().getName(),
+
+                incident.getResolvedAt(),
+                incident.getClosedAt(),
+
+                messages,
+                attachments,
+                events
+        );
+    }
+
+    private IncidentMessageResponse mapToMessageResponse(IncidentMessage message) {
+        return new IncidentMessageResponse(
+                message.getId(),
+                message.getIncident().getId(),
+                message.getAuthor().getEmail(),
+                message.getMessage(),
+                message.getVisibility().name()
+        );
+    }
+
+    private AttachmentResponse mapToAttachmentResponse(Attachment attachment) {
+        return new AttachmentResponse(
+                attachment.getId(),
+                attachment.getIncident().getId(),
+                attachment.getOriginalFileName(),
+                attachment.getContentType(),
+                attachment.getFileSize(),
+                attachment.getUploadedBy().getEmail(),
+                attachment.getAttachmentType().name()
+        );
+    }
+
+    @Override
+    public IncidentResponse updateIncidentStatus(Long id, UpdateIncidentStatusRequest request) {
+
+        Incident incident = incidentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
+
+        IncidentStatus newStatus = incidentStatusRepository.findById(request.getStatusId())
+                .orElseThrow(() -> new ResourceNotFoundException("Status not found"));
+
+        String oldStatusName = incident.getStatus().getName();
+        String newStatusName = newStatus.getName();
+
+        validateStatusTransition(oldStatusName, newStatusName);
+
+        incident.setStatus(newStatus);
+
+        Incident saved = incidentRepository.save(incident);
+
+        User performedBy = userRepository.findById(1L)
+                .orElseThrow(() -> new ResourceNotFoundException("Default user not found"));
+
+        createStatusChangedEvent(saved, performedBy, oldStatusName, newStatusName);
+
+        return mapToResponse(saved);
+    }
+
+    private void createStatusChangedEvent(Incident incident, User user, String oldValue, String newValue) {
+
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(IncidentEventType.STATUS_CHANGED);
+        event.setEventDescription("Estado cambiado de " + oldValue + " a " + newValue);
+        event.setOldValue(oldValue);
+        event.setNewValue(newValue);
+        event.setCreatedAt(LocalDateTime.now());
+
+        incidentEventRepository.save(event);
+    }
+
+    @Override
+    public IncidentResponse updateIncidentPriority(Long id, UpdateIncidentPriorityRequest request) {
+
+        Incident incident = incidentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
+
+        Priority newPriority = priorityRepository.findById(request.getPriorityId())
+                .orElseThrow(() -> new ResourceNotFoundException("Priority not found"));
+
+        validateIncidentNotClosed(incident);
+
+        if (incident.getPriority().getId().equals(newPriority.getId())) {
+            throw new BadRequestException("Incident already has the specified priority");
+        }
+
+        String oldPriorityName = incident.getPriority().getName();
+        String newPriorityName = newPriority.getName();
+
+        incident.setPriority(newPriority);
+
+        Incident saved = incidentRepository.save(incident);
+
+        User performedBy = userRepository.findById(1L)
+                .orElseThrow(() -> new ResourceNotFoundException("Default user not found"));
+
+        createPriorityChangedEvent(saved, performedBy, oldPriorityName, newPriorityName);
+
+        return mapToResponse(saved);
+    }
+
+    private void createPriorityChangedEvent(Incident incident, User user, String oldValue, String newValue) {
+
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(IncidentEventType.PRIORITY_CHANGED);
+        event.setEventDescription("Prioridad cambiada de " + oldValue + " a " + newValue);
+        event.setOldValue(oldValue);
+        event.setNewValue(newValue);
+        event.setCreatedAt(LocalDateTime.now());
+
+        incidentEventRepository.save(event);
+    }
+
+    @Override
+    public IncidentResponse updateIncidentTeam(Long id, UpdateIncidentTeamRequest request) {
+
+        Incident incident = incidentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
+
+        Team newTeam = teamRepository.findById(request.getTeamId())
+                .orElseThrow(() -> new ResourceNotFoundException("Team not found"));
+
+        validateIncidentNotClosed(incident);
+
+        if (incident.getCurrentTeam().getId().equals(newTeam.getId())) {
+            throw new BadRequestException("Incident already has the specified team");
+        }
+
+        String oldTeamName = incident.getCurrentTeam().getName();
+        String newTeamName = newTeam.getName();
+
+        incident.setCurrentTeam(newTeam);
+
+        if (incident.getAssignedTechnician() != null &&
+                incident.getAssignedTechnician().getTeam() != null &&
+                !incident.getAssignedTechnician().getTeam().getId().equals(newTeam.getId())) {
+            incident.setAssignedTechnician(null);
+        }
+
+        Incident saved = incidentRepository.save(incident);
+
+        User performedBy = userRepository.findById(1L)
+                .orElseThrow(() -> new ResourceNotFoundException("Default user not found"));
+
+        createTeamChangedEvent(saved, performedBy, oldTeamName, newTeamName);
+
+        return mapToResponse(saved);
+    }
+    private void createTeamChangedEvent(Incident incident, User user, String oldValue, String newValue) {
+
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(IncidentEventType.TEAM_CHANGED);
+        event.setEventDescription("Equipo cambiado de " + oldValue + " a " + newValue);
+        event.setOldValue(oldValue);
+        event.setNewValue(newValue);
+        event.setCreatedAt(LocalDateTime.now());
+
+        incidentEventRepository.save(event);
+    }
+
+    @Override
+    public IncidentResponse assignTechnician(Long id, AssignTechnicianRequest request) {
+
+        Incident incident = incidentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
+
+        User technician = userRepository.findById(request.getTechnicianId())
+                .orElseThrow(() -> new ResourceNotFoundException("Technician not found"));
+
+        validateIncidentNotClosed(incident);
+
+        if (technician.getTeam() == null) {
+            throw new BadRequestException("Technician does not belong to any team");
+        }
+
+        if (!technician.getTeam().getId().equals(incident.getCurrentTeam().getId())) {
+            throw new BadRequestException("Technician does not belong to the current incident team");
+        }
+
+        if (incident.getAssignedTechnician() != null &&
+                incident.getAssignedTechnician().getId().equals(technician.getId())) {
+            throw new BadRequestException("Incident already has the specified technician");
+        }
+
+        String oldTechnician = incident.getAssignedTechnician() != null
+                ? incident.getAssignedTechnician().getEmail()
+                : null;
+
+        String newTechnician = technician.getEmail();
+
+        incident.setAssignedTechnician(technician);
+
+        Incident saved = incidentRepository.save(incident);
+
+        User performedBy = userRepository.findById(1L)
+                .orElseThrow(() -> new ResourceNotFoundException("Default user not found"));
+
+        createTechnicianAssignedEvent(saved, performedBy, oldTechnician, newTechnician);
+
+        return mapToResponse(saved);
+    }
+
+    private void createTechnicianAssignedEvent(Incident incident, User user, String oldValue, String newValue) {
+
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(IncidentEventType.TECHNICIAN_ASSIGNED);
+        event.setEventDescription("Técnico asignado: " + newValue);
+        event.setOldValue(oldValue);
+        event.setNewValue(newValue);
+        event.setCreatedAt(LocalDateTime.now());
+
+        incidentEventRepository.save(event);
+    }
+
+    @Override
+    public IncidentResponse resolveIncident(Long id) {
+
+        Incident incident = incidentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
+
+        IncidentStatus resolvedStatus = incidentStatusRepository.findByName("RESOLVED")
+                .orElseThrow(() -> new ResourceNotFoundException("Resolved status not found"));
+
+        String oldStatus = incident.getStatus().getName();
+        if ("RESOLVED".equals(oldStatus)) {
+            throw new BadRequestException("Incident is already resolved");
+        }
+
+        if ("CLOSED".equals(oldStatus)) {
+            throw new BadRequestException("Cannot resolve a closed incident");
+        }
+        incident.setStatus(resolvedStatus);
+        incident.setResolvedAt(LocalDateTime.now());
+
+        Incident saved = incidentRepository.save(incident);
+
+        User performedBy = userRepository.findById(1L)
+                .orElseThrow(() -> new ResourceNotFoundException("Default user not found"));
+
+        createIncidentResolvedEvent(saved, performedBy, oldStatus);
+
+        return mapToResponse(saved);
+    }
+
+    @Override
+    public IncidentResponse closeIncident(Long id) {
+
+        Incident incident = incidentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
+
+        IncidentStatus closedStatus = incidentStatusRepository.findByName("CLOSED")
+                .orElseThrow(() -> new ResourceNotFoundException("Closed status not found"));
+
+        String oldStatus = incident.getStatus().getName();
+
+        if ("CLOSED".equals(oldStatus)) {
+            throw new BadRequestException("Incident is already closed");
+        }
+
+        if (!"RESOLVED".equals(oldStatus)) {
+            throw new BadRequestException("Only resolved incidents can be closed");
+        }
+
+        incident.setStatus(closedStatus);
+        incident.setClosedAt(LocalDateTime.now());
+
+        Incident saved = incidentRepository.save(incident);
+
+        User performedBy = userRepository.findById(1L)
+                .orElseThrow(() -> new ResourceNotFoundException("Default user not found"));
+
+        createIncidentClosedEvent(saved, performedBy, oldStatus);
+
+        return mapToResponse(saved);
+    }
+
+    private void createIncidentResolvedEvent(Incident incident, User user, String oldValue) {
+
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(IncidentEventType.INCIDENT_RESOLVED);
+        event.setEventDescription("Incidencia resuelta. Estado anterior: " + oldValue);
+        event.setOldValue(oldValue);
+        event.setNewValue("RESOLVED");
+        event.setCreatedAt(LocalDateTime.now());
+
+        incidentEventRepository.save(event);
+    }
+
+    private void createIncidentClosedEvent(Incident incident, User user, String oldValue) {
+
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(IncidentEventType.INCIDENT_CLOSED);
+        event.setEventDescription("Incidencia cerrada. Estado anterior: " + oldValue);
+        event.setOldValue(oldValue);
+        event.setNewValue("CLOSED");
+        event.setCreatedAt(LocalDateTime.now());
+
+        incidentEventRepository.save(event);
+    }
+
+    private void validateStatusTransition(String currentStatus, String newStatus) {
+
+        if (currentStatus.equals(newStatus)) {
+            throw new BadRequestException("Incident already has the specified status");
+        }
+
+        if ("CLOSED".equals(currentStatus)) {
+            throw new BadRequestException("Cannot change status of a closed incident");
+        }
+
+        if ("RESOLVED".equals(currentStatus) && "OPEN".equals(newStatus)) {
+            throw new BadRequestException("Cannot move a resolved incident back to OPEN");
+        }
+    }
+
+    private void validateIncidentNotClosed(Incident incident) {
+        if ("CLOSED".equals(incident.getStatus().getName())) {
+            throw new BadRequestException("Cannot modify a closed incident");
+        }
     }
 }

@@ -1,0 +1,30 @@
+package com.tfg.incidenciasbackend.dto.incident;
+
+import com.tfg.incidenciasbackend.dto.attachment.AttachmentResponse;
+import com.tfg.incidenciasbackend.dto.message.IncidentMessageResponse;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import java.time.LocalDateTime;
+
+import java.util.List;
+
+@Getter
+@AllArgsConstructor
+public class IncidentDetailResponse {
+
+    private Long id;
+    private String referenceCode;
+    private String title;
+    private String description;
+    private String createdByEmail;
+    private String assignedTechnicianEmail;
+    private String currentTeamName;
+    private String categoryName;
+    private String priorityName;
+    private String statusName;
+    private LocalDateTime resolvedAt;
+    private LocalDateTime closedAt;
+    private List<IncidentMessageResponse> messages;
+    private List<AttachmentResponse> attachments;
+    private List<IncidentEventResponse> events;
+}

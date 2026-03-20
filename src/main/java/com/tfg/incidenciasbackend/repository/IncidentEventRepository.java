@@ -7,4 +7,5 @@ import java.util.List;
 
 public interface IncidentEventRepository extends JpaRepository<IncidentEvent, Long> {
     List<IncidentEvent> findByIncidentId(Long incidentId);
+    List<IncidentEvent> findByIncidentIdOrderByCreatedAtDesc(Long incidentId);
 }

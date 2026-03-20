@@ -1,8 +1,6 @@
 package com.tfg.incidenciasbackend.service;
 
-import com.tfg.incidenciasbackend.dto.incident.CreateIncidentRequest;
-import com.tfg.incidenciasbackend.dto.incident.IncidentListResponse;
-import com.tfg.incidenciasbackend.dto.incident.IncidentResponse;
+import com.tfg.incidenciasbackend.dto.incident.*;
 
 import java.util.List;
 
@@ -12,5 +10,23 @@ public interface IncidentService {
 
     IncidentResponse getIncidentById(Long id);
 
-    List<IncidentListResponse> getAllIncidents();
+    PagedIncidentResponse getAllIncidents(String status, String priority, int page, int size);
+
+    List<IncidentEventResponse> getEventsByIncidentId(Long incidentId);
+
+    IncidentDetailResponse getIncidentDetailById(Long id);
+
+    IncidentResponse updateIncidentStatus(Long id, UpdateIncidentStatusRequest request);
+
+    IncidentResponse updateIncidentPriority(Long id, UpdateIncidentPriorityRequest request);
+
+    IncidentResponse updateIncidentTeam(Long id, UpdateIncidentTeamRequest request);
+
+    IncidentResponse assignTechnician(Long id, AssignTechnicianRequest request);
+
+    IncidentResponse resolveIncident(Long id);
+
+    IncidentResponse closeIncident(Long id);
+
+
 }
