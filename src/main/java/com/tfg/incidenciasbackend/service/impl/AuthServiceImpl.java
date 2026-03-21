@@ -8,6 +8,7 @@ import com.tfg.incidenciasbackend.repository.UserRepository;
 import com.tfg.incidenciasbackend.service.AuthService;
 import com.tfg.incidenciasbackend.service.JwtService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -16,6 +17,7 @@ public class AuthServiceImpl implements AuthService {
 
     private final UserRepository userRepository;
     private final JwtService jwtService;
+    private final PasswordEncoder passwordEncoder;
 
     @Override
     public LoginResponse login(LoginRequest request) {
@@ -23,7 +25,11 @@ public class AuthServiceImpl implements AuthService {
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new BadRequestException("Invalid credentials"));
 
-        if (!user.getPasswordHash().equals(request.getPassword())) {
+        if (!Boolean.TRUE.equals(user.getActive())) {
+            throw new BadRequestException("Invalid credentials");
+        }
+
+        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
             throw new BadRequestException("Invalid credentials");
         }
 

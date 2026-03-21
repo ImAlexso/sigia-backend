@@ -1,6 +1,7 @@
 package com.tfg.incidenciasbackend.service.impl;
 
 import com.tfg.incidenciasbackend.common.enums.IncidentEventType;
+import com.tfg.incidenciasbackend.common.enums.MessageVisibility;
 import com.tfg.incidenciasbackend.dto.attachment.AttachmentResponse;
 import com.tfg.incidenciasbackend.dto.incident.AssignTechnicianRequest;
 import com.tfg.incidenciasbackend.dto.incident.CreateIncidentRequest;
@@ -71,11 +72,11 @@ public class IncidentServiceImpl implements IncidentService {
         Priority priority = priorityRepository.findById(request.getPriorityId())
                 .orElseThrow(() -> new ResourceNotFoundException("Priority not found"));
 
-        IncidentStatus status = incidentStatusRepository.findById(1L)
+        IncidentStatus status = incidentStatusRepository.findByName("OPEN")
                 .orElseThrow(() -> new ResourceNotFoundException("Default status not found"));
 
-        Team defaultTeam = teamRepository.findById(1L)
-                .orElseThrow(() -> new ResourceNotFoundException("Default Team not found"));
+        Team defaultTeam = teamRepository.findByName("IT_SUPPORT")
+                .orElseThrow(() -> new ResourceNotFoundException("Default team not found"));
 
         User createdBy = currentUserService.getCurrentUser();
 
@@ -199,16 +200,31 @@ public class IncidentServiceImpl implements IncidentService {
 
         List<IncidentMessageResponse> messages = incidentMessageRepository.findByIncidentId(id)
                 .stream()
+                .filter(message -> {
+                    if (authorizationService.isEndUser(currentUser)) {
+                        return message.getVisibility() == MessageVisibility.PUBLIC;
+                    }
+                    return true;
+                })
                 .map(this::mapToMessageResponse)
                 .toList();
 
         List<AttachmentResponse> attachments = attachmentRepository.findByIncidentId(id)
                 .stream()
+                .filter(att -> !att.getIsDeleted())
                 .map(this::mapToAttachmentResponse)
                 .toList();
 
         List<IncidentEventResponse> events = incidentEventRepository.findByIncidentIdOrderByCreatedAtDesc(id)
                 .stream()
+                .filter(event -> {
+                    if (authorizationService.isEndUser(currentUser)) {
+                        return event.getEventType() != IncidentEventType.MESSAGE_ADDED
+                                && event.getEventType() != IncidentEventType.ATTACHMENT_UPLOADED
+                                && event.getEventType() != IncidentEventType.ATTACHMENT_DELETED;
+                    }
+                    return true;
+                })
                 .map(this::mapToEventResponse)
                 .toList();
 
@@ -303,9 +319,12 @@ public class IncidentServiceImpl implements IncidentService {
 
         incident.setCurrentTeam(newTeam);
 
+        String removedTechnicianEmail = null;
+
         if (incident.getAssignedTechnician() != null
                 && incident.getAssignedTechnician().getTeam() != null
                 && !incident.getAssignedTechnician().getTeam().getId().equals(newTeam.getId())) {
+            removedTechnicianEmail = incident.getAssignedTechnician().getEmail();
             incident.setAssignedTechnician(null);
         }
 
@@ -313,6 +332,10 @@ public class IncidentServiceImpl implements IncidentService {
 
         User performedBy = currentUserService.getCurrentUser();
         createTeamChangedEvent(saved, performedBy, oldTeamName, newTeamName);
+
+        if (removedTechnicianEmail != null) {
+            createAssigneeRemovedEvent(saved, performedBy, removedTechnicianEmail);
+        }
 
         return mapToResponse(saved);
     }
@@ -327,6 +350,10 @@ public class IncidentServiceImpl implements IncidentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Technician not found"));
 
         validateIncidentNotClosed(incident);
+
+        if (!authorizationService.isTechnician(technician)) {
+            throw new BadRequestException("Assigned user is not a technician");
+        }
 
         if (technician.getTeam() == null) {
             throw new BadRequestException("Technician does not belong to any team");
@@ -579,6 +606,14 @@ public class IncidentServiceImpl implements IncidentService {
             throw new BadRequestException("Cannot change status of a closed incident");
         }
 
+        if ("RESOLVED".equals(newStatus)) {
+            throw new BadRequestException("RESOLVED status must be set through the resolve endpoint");
+        }
+
+        if ("CLOSED".equals(newStatus)) {
+            throw new BadRequestException("CLOSED status must be set through the close endpoint");
+        }
+
         if ("RESOLVED".equals(currentStatus) && "OPEN".equals(newStatus)) {
             throw new BadRequestException("Cannot move a resolved incident back to OPEN");
         }
@@ -588,5 +623,18 @@ public class IncidentServiceImpl implements IncidentService {
         if ("CLOSED".equals(incident.getStatus().getName())) {
             throw new BadRequestException("Cannot modify a closed incident");
         }
+    }
+
+    private void createAssigneeRemovedEvent(Incident incident, User user, String removedTechnicianEmail) {
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(IncidentEventType.ASSIGNEE_REMOVED);
+        event.setEventDescription("Técnico desasignado automáticamente: " + removedTechnicianEmail);
+        event.setOldValue(removedTechnicianEmail);
+        event.setNewValue(null);
+        event.setCreatedAt(LocalDateTime.now());
+
+        incidentEventRepository.save(event);
     }
 }

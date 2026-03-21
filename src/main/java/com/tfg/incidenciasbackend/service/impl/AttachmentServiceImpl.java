@@ -48,6 +48,10 @@ public class AttachmentServiceImpl implements AttachmentService {
 
         authorizationService.validateIncidentAccess(currentUser, incident);
 
+        if ("CLOSED".equals(incident.getStatus().getName())) {
+            throw new BadRequestException("Cannot upload attachments to a closed incident");
+        }
+
         if (attachmentType == AttachmentType.TECHNICIAN_EVIDENCE
                 && !authorizationService.isTechnician(currentUser)
                 && !authorizationService.isManager(currentUser)
@@ -138,6 +142,10 @@ public class AttachmentServiceImpl implements AttachmentService {
         User currentUser = currentUserService.getCurrentUser();
 
         authorizationService.validateIncidentAccess(currentUser, attachment.getIncident());
+
+        if ("CLOSED".equals(attachment.getIncident().getStatus().getName())) {
+            throw new BadRequestException("Cannot delete attachments from a closed incident");
+        }
 
         if (!authorizationService.isManager(currentUser) && !authorizationService.isAdmin(currentUser)) {
             throw new AccessDeniedException("You are not allowed to delete attachments");

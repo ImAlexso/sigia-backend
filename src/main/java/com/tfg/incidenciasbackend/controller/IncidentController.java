@@ -88,14 +88,16 @@ public class IncidentController {
     }
 
     @PreAuthorize("hasAnyRole('TECHNICIAN','MANAGER','ADMIN')")
-    @PatchMapping("/{id}/resolve")
+    @PostMapping("/{id}/resolve")
     public IncidentResponse resolveIncident(@PathVariable Long id) {
         return incidentService.resolveIncident(id);
     }
 
     @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
-    @PatchMapping("/{id}/close")
+    @PostMapping("/{id}/close")
     public IncidentResponse closeIncident(@PathVariable Long id) {
         return incidentService.closeIncident(id);
     }
+
+
 }

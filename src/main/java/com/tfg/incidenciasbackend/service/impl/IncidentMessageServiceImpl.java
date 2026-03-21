@@ -41,10 +41,12 @@ public class IncidentMessageServiceImpl implements IncidentMessageService {
 
         User currentUser = currentUserService.getCurrentUser();
 
-        // 🔐 VALIDAR ACCESO AL INCIDENTE
         authorizationService.validateIncidentAccess(currentUser, incident);
 
-        // 🚫 USER NO PUEDE CREAR MENSAJES INTERNOS
+        if ("CLOSED".equals(incident.getStatus().getName())) {
+            throw new BadRequestException("Cannot add messages to a closed incident");
+        }
+
         if (request.isInternal() && authorizationService.isEndUser(currentUser)) {
             throw new BadRequestException("End users cannot create internal messages");
         }
