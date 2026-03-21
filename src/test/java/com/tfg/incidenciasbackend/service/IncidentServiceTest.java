@@ -11,6 +11,7 @@ import com.tfg.incidenciasbackend.entity.Priority;
 import com.tfg.incidenciasbackend.entity.Team;
 import com.tfg.incidenciasbackend.entity.User;
 import com.tfg.incidenciasbackend.exception.BadRequestException;
+import com.tfg.incidenciasbackend.exception.ResourceNotFoundException;
 import com.tfg.incidenciasbackend.repository.AttachmentRepository;
 import com.tfg.incidenciasbackend.repository.CategoryRepository;
 import com.tfg.incidenciasbackend.repository.IncidentEventRepository;
@@ -146,6 +147,51 @@ class IncidentServiceTest {
     }
 
     @Test
+    void shouldThrowWhenIncidentNotFoundWhileResolving() {
+        Long incidentId = 999L;
+
+        when(incidentRepository.findById(incidentId)).thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = Assertions.assertThrows(
+                ResourceNotFoundException.class,
+                () -> incidentService.resolveIncident(incidentId)
+        );
+
+        Assertions.assertEquals("Incident not found", exception.getMessage());
+    }
+
+    @Test
+    void shouldThrowWhenResolvedStatusNotFound() {
+        Long incidentId = 8L;
+
+        Team team = createTeam(1L, "IT_SUPPORT");
+        User createdBy = createUser(20L, "user@incidencias.com", null);
+        User technician = createUser(30L, "tecnico1@incidencias.com", team);
+
+        Incident incident = new Incident();
+        incident.setId(incidentId);
+        incident.setTitle("Incidencia");
+        incident.setDescription("Descripcion");
+        incident.setCreatedBy(createdBy);
+        incident.setCurrentTeam(team);
+        incident.setCategory(createCategory(1L, "SOFTWARE"));
+        incident.setPriority(createPriority(1L, "MEDIUM"));
+        incident.setStatus(createStatus("OPEN"));
+        incident.setAssignedTechnician(technician);
+
+        when(incidentRepository.findById(incidentId)).thenReturn(Optional.of(incident));
+        when(currentUserService.getCurrentUser()).thenReturn(technician);
+        when(incidentStatusRepository.findByName("RESOLVED")).thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = Assertions.assertThrows(
+                ResourceNotFoundException.class,
+                () -> incidentService.resolveIncident(incidentId)
+        );
+
+        Assertions.assertEquals("Resolved status not found", exception.getMessage());
+    }
+
+    @Test
     void shouldThrowWhenClosingIncidentThatIsNotResolved() {
         Long incidentId = 3L;
 
@@ -208,6 +254,20 @@ class IncidentServiceTest {
     }
 
     @Test
+    void shouldThrowWhenIncidentNotFoundWhileClosing() {
+        Long incidentId = 1000L;
+
+        when(incidentRepository.findById(incidentId)).thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = Assertions.assertThrows(
+                ResourceNotFoundException.class,
+                () -> incidentService.closeIncident(incidentId)
+        );
+
+        Assertions.assertEquals("Incident not found", exception.getMessage());
+    }
+
+    @Test
     void shouldRemoveAssignedTechnicianWhenChangingToDifferentTeam() {
         Long incidentId = 5L;
 
@@ -246,6 +306,56 @@ class IncidentServiceTest {
     }
 
     @Test
+    void shouldThrowWhenIncidentNotFoundWhileUpdatingTeam() {
+        Long incidentId = 1001L;
+
+        UpdateIncidentTeamRequest request = new UpdateIncidentTeamRequest();
+        request.setTeamId(2L);
+
+        when(incidentRepository.findById(incidentId)).thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = Assertions.assertThrows(
+                ResourceNotFoundException.class,
+                () -> incidentService.updateIncidentTeam(incidentId, request)
+        );
+
+        Assertions.assertEquals("Incident not found", exception.getMessage());
+    }
+
+    @Test
+    void shouldThrowWhenNewTeamNotFoundWhileUpdatingTeam() {
+        Long incidentId = 9L;
+
+        Team oldTeam = createTeam(1L, "IT_SUPPORT");
+        User createdBy = createUser(20L, "user@incidencias.com", null);
+        User manager = createUser(99L, "manager-it@incidencias.com", oldTeam);
+
+        Incident incident = new Incident();
+        incident.setId(incidentId);
+        incident.setTitle("Incidencia");
+        incident.setDescription("Descripcion");
+        incident.setCreatedBy(createdBy);
+        incident.setCurrentTeam(oldTeam);
+        incident.setCategory(createCategory(1L, "SOFTWARE"));
+        incident.setPriority(createPriority(1L, "MEDIUM"));
+        incident.setStatus(createStatus("OPEN"));
+
+        UpdateIncidentTeamRequest request = new UpdateIncidentTeamRequest();
+        request.setTeamId(999L);
+
+        when(incidentRepository.findById(incidentId)).thenReturn(Optional.of(incident));
+        when(currentUserService.getCurrentUser()).thenReturn(manager);
+        when(teamRepository.findById(999L)).thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = Assertions.assertThrows(
+                ResourceNotFoundException.class,
+                () -> incidentService.updateIncidentTeam(incidentId, request)
+        );
+
+        Assertions.assertEquals("Team not found", exception.getMessage());
+    }
+
+    @Test
     void shouldThrowWhenTechnicianTriesToAssignIncidentToAnotherTechnician() {
         Long incidentId = 6L;
 
@@ -281,6 +391,23 @@ class IncidentServiceTest {
                 "Technicians can only assign incidents to themselves",
                 exception.getMessage()
         );
+    }
+
+    @Test
+    void shouldThrowWhenIncidentNotFoundWhileAssigningTechnician() {
+        Long incidentId = 1002L;
+
+        AssignTechnicianRequest request = new AssignTechnicianRequest();
+        request.setTechnicianId(7L);
+
+        when(incidentRepository.findById(incidentId)).thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = Assertions.assertThrows(
+                ResourceNotFoundException.class,
+                () -> incidentService.assignTechnician(incidentId, request)
+        );
+
+        Assertions.assertEquals("Incident not found", exception.getMessage());
     }
 
     @Test
@@ -323,6 +450,23 @@ class IncidentServiceTest {
         );
     }
 
+    @Test
+    void shouldThrowWhenIncidentNotFoundWhileUpdatingPriority() {
+        Long incidentId = 1003L;
+
+        UpdateIncidentPriorityRequest request = new UpdateIncidentPriorityRequest();
+        request.setPriorityId(2L);
+
+        when(incidentRepository.findById(incidentId)).thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = Assertions.assertThrows(
+                ResourceNotFoundException.class,
+                () -> incidentService.updateIncidentPriority(incidentId, request)
+        );
+
+        Assertions.assertEquals("Incident not found", exception.getMessage());
+    }
+
     private IncidentStatus createStatus(String name) {
         IncidentStatus status = new IncidentStatus();
         status.setName(name);
@@ -358,3 +502,50 @@ class IncidentServiceTest {
         return user;
     }
 }
+
+/*
+TRACKING TESTS
+
+shouldThrowWhenResolvingIncidentWithoutAssignedTechnician
+- Comprueba que no se puede resolver una incidencia sin técnico asignado.
+
+shouldResolveIncidentWhenAssignedTechnicianExists
+- Comprueba el flujo feliz de resolver una incidencia con técnico asignado.
+
+shouldThrowWhenIncidentNotFoundWhileResolving
+- Comprueba que resolveIncident falla si la incidencia no existe.
+
+shouldThrowWhenResolvedStatusNotFound
+- Comprueba que resolveIncident falla si no existe el estado RESOLVED en base de datos.
+
+shouldThrowWhenClosingIncidentThatIsNotResolved
+- Comprueba que solo se pueden cerrar incidencias en estado RESOLVED.
+
+shouldCloseResolvedIncident
+- Comprueba el flujo feliz de cerrar una incidencia resuelta.
+
+shouldThrowWhenIncidentNotFoundWhileClosing
+- Comprueba que closeIncident falla si la incidencia no existe.
+
+shouldRemoveAssignedTechnicianWhenChangingToDifferentTeam
+- Comprueba que al cambiar la incidencia a otro equipo se elimina el técnico asignado
+  y se generan dos eventos: cambio de equipo y desasignación.
+
+shouldThrowWhenIncidentNotFoundWhileUpdatingTeam
+- Comprueba que updateIncidentTeam falla si la incidencia no existe.
+
+shouldThrowWhenNewTeamNotFoundWhileUpdatingTeam
+- Comprueba que updateIncidentTeam falla si el equipo destino no existe.
+
+shouldThrowWhenTechnicianTriesToAssignIncidentToAnotherTechnician
+- Comprueba que un técnico no puede asignar la incidencia a otro técnico distinto de sí mismo.
+
+shouldThrowWhenIncidentNotFoundWhileAssigningTechnician
+- Comprueba que assignTechnician falla si la incidencia no existe.
+
+shouldThrowWhenManagerFromAnotherTeamTriesToManageIncident
+- Comprueba que un manager de otro equipo no puede gestionar la incidencia.
+
+shouldThrowWhenIncidentNotFoundWhileUpdatingPriority
+- Comprueba que updateIncidentPriority falla si la incidencia no existe.
+*/
