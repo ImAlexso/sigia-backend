@@ -166,6 +166,7 @@ CREATE TABLE incident_events (
                                                                                           'AI_CLASSIFICATION_FAILED',
                                                                                           'TEAM_ASSIGNED',
                                                                                           'TECHNICIAN_ASSIGNED',
+                                                                                          'ASSIGNEE_REMOVED',
                                                                                           'STATUS_CHANGED',
                                                                                           'PRIORITY_CHANGED',
                                                                                           'TEAM_CHANGED',

@@ -17,5 +17,21 @@ public interface AuthorizationService {
 
     boolean canViewIncident(User user, Incident incident);
 
+    boolean canManageIncident(User user, Incident incident);
+
+    boolean canResolveIncident(User user, Incident incident);
+
+    boolean canCloseIncident(User user, Incident incident);
+
+    boolean canAssignTechnician(User user, Incident incident);
+
     void validateIncidentAccess(User user, Incident incident);
+
+    void validateCanManageIncident(User user, Incident incident);
+
+    void validateCanResolveIncident(User user, Incident incident);
+
+    void validateCanCloseIncident(User user, Incident incident);
+
+    void validateCanAssignTechnician(User user, Incident incident);
 }

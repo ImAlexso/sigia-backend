@@ -55,7 +55,7 @@ public class IncidentController {
     @PatchMapping("/{id}/status")
     public IncidentResponse updateIncidentStatus(
             @PathVariable Long id,
-            @RequestBody UpdateIncidentStatusRequest request
+            @Valid @RequestBody UpdateIncidentStatusRequest request
     ) {
         return incidentService.updateIncidentStatus(id, request);
     }
@@ -64,7 +64,7 @@ public class IncidentController {
     @PatchMapping("/{id}/priority")
     public IncidentResponse updateIncidentPriority(
             @PathVariable Long id,
-            @RequestBody UpdateIncidentPriorityRequest request
+            @Valid @RequestBody UpdateIncidentPriorityRequest request
     ) {
         return incidentService.updateIncidentPriority(id, request);
     }
@@ -73,16 +73,16 @@ public class IncidentController {
     @PatchMapping("/{id}/team")
     public IncidentResponse updateIncidentTeam(
             @PathVariable Long id,
-            @RequestBody UpdateIncidentTeamRequest request
+            @Valid @RequestBody UpdateIncidentTeamRequest request
     ) {
         return incidentService.updateIncidentTeam(id, request);
     }
 
-    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
+    @PreAuthorize("hasAnyRole('TECHNICIAN','MANAGER','ADMIN')")
     @PatchMapping("/{id}/assign-technician")
     public IncidentResponse assignTechnician(
             @PathVariable Long id,
-            @RequestBody AssignTechnicianRequest request
+            @Valid @RequestBody AssignTechnicianRequest request
     ) {
         return incidentService.assignTechnician(id, request);
     }
@@ -98,6 +98,5 @@ public class IncidentController {
     public IncidentResponse closeIncident(@PathVariable Long id) {
         return incidentService.closeIncident(id);
     }
-
 
 }

@@ -75,9 +75,115 @@ public class AuthorizationServiceImpl implements AuthorizationService {
     }
 
     @Override
+    public boolean canManageIncident(User user, Incident incident) {
+        if (isAdmin(user)) {
+            return true;
+        }
+
+        if (isManager(user)) {
+            return user.getTeam() != null
+                    && incident.getCurrentTeam() != null
+                    && incident.getCurrentTeam().getId().equals(user.getTeam().getId());
+        }
+
+        return false;
+    }
+
+    @Override
+    public boolean canResolveIncident(User user, Incident incident) {
+        if (isAdmin(user)) {
+            return true;
+        }
+
+        if (isManager(user)) {
+            return user.getTeam() != null
+                    && incident.getCurrentTeam() != null
+                    && incident.getCurrentTeam().getId().equals(user.getTeam().getId());
+        }
+
+        if (isTechnician(user)) {
+            return incident.getAssignedTechnician() != null
+                    && incident.getAssignedTechnician().getId().equals(user.getId());
+        }
+
+        return false;
+    }
+
+    @Override
+    public boolean canCloseIncident(User user, Incident incident) {
+        if (isAdmin(user)) {
+            return true;
+        }
+
+        if (isManager(user)) {
+            return user.getTeam() != null
+                    && incident.getCurrentTeam() != null
+                    && incident.getCurrentTeam().getId().equals(user.getTeam().getId());
+        }
+
+        return false;
+    }
+
+    @Override
+    public boolean canAssignTechnician(User user, Incident incident) {
+        if (isAdmin(user)) {
+            return true;
+        }
+
+        if (isManager(user)) {
+            return user.getTeam() != null
+                    && incident.getCurrentTeam() != null
+                    && incident.getCurrentTeam().getId().equals(user.getTeam().getId());
+        }
+
+        if (isTechnician(user)) {
+            boolean sameTeam = user.getTeam() != null
+                    && incident.getCurrentTeam() != null
+                    && incident.getCurrentTeam().getId().equals(user.getTeam().getId());
+
+            boolean unassigned = incident.getAssignedTechnician() == null;
+            boolean alreadyAssignedToMe = incident.getAssignedTechnician() != null
+                    && incident.getAssignedTechnician().getId().equals(user.getId());
+
+            return sameTeam && (unassigned || alreadyAssignedToMe);
+        }
+
+        return false;
+    }
+
+
+    @Override
     public void validateIncidentAccess(User user, Incident incident) {
         if (!canViewIncident(user, incident)) {
             throw new AccessDeniedException("You do not have access to this incident");
+        }
+    }
+
+    @Override
+    public void validateCanManageIncident(User user, Incident incident) {
+        if (!canManageIncident(user, incident)) {
+            throw new AccessDeniedException("You do not have permission to manage this incident");
+        }
+    }
+
+    @Override
+    public void validateCanResolveIncident(User user, Incident incident) {
+        if (!canResolveIncident(user, incident)) {
+            throw new AccessDeniedException("You do not have permission to resolve this incident");
+        }
+    }
+
+    @Override
+    public void validateCanCloseIncident(User user, Incident incident) {
+        if (!canCloseIncident(user, incident)) {
+            throw new AccessDeniedException("You do not have permission to close this incident");
+        }
+    }
+
+    @Override
+    public void validateCanAssignTechnician(User user, Incident incident) {
+        if (!canAssignTechnician(user, incident)) {
+            throw new AccessDeniedException("You do not have permission to assign this incident");
         }
     }
 }
