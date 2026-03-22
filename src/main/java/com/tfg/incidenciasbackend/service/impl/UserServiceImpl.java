@@ -11,8 +11,13 @@ import com.tfg.incidenciasbackend.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import com.tfg.incidenciasbackend.exception.ResourceNotFoundException;
 
-import java.util.stream.Collectors;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+
 
 @Service
 @RequiredArgsConstructor
@@ -49,15 +54,29 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public UserProfileResponse getMyProfile() {
         User currentUser = currentUserService.getCurrentUser();
 
+        User managedUser = userRepository.findByIdWithTeam(currentUser.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+
+        String role = authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .findFirst()
+                .map(authority -> authority.replace("ROLE_", ""))
+                .orElse(null);
+
         return new UserProfileResponse(
-                currentUser.getId(),
-                currentUser.getFirstName(),
-                currentUser.getLastName(),
-                currentUser.getEmail(),
-                currentUser.getTeam() != null ? currentUser.getTeam().getName() : null
+                managedUser.getId(),
+                managedUser.getFirstName(),
+                managedUser.getLastName(),
+                managedUser.getEmail(),
+                role,
+                managedUser.getTeam() != null ? managedUser.getTeam().getId() : null,
+                managedUser.getTeam() != null ? managedUser.getTeam().getName() : null
         );
     }
 }

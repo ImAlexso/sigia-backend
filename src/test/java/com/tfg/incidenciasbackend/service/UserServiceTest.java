@@ -16,6 +16,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+import java.util.List;
 
 import java.util.Set;
 
@@ -146,13 +150,26 @@ class UserServiceTest {
 
         when(currentUserService.getCurrentUser()).thenReturn(currentUser);
 
+        UsernamePasswordAuthenticationToken authentication =
+                new UsernamePasswordAuthenticationToken(
+                        "user1@incidencias.com",
+                        null,
+                        List.of(() -> "ROLE_TECHNICIAN")
+                );
+
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+
         UserProfileResponse response = userService.getMyProfile();
 
         Assertions.assertEquals(1L, response.getId());
         Assertions.assertEquals("Alex", response.getFirstName());
         Assertions.assertEquals("Serrano", response.getLastName());
         Assertions.assertEquals("user1@incidencias.com", response.getEmail());
+        Assertions.assertEquals("TECHNICIAN", response.getRole());
+        Assertions.assertEquals(10L, response.getTeamId());
         Assertions.assertEquals("IT_SUPPORT", response.getTeamName());
+
+        SecurityContextHolder.clearContext();
     }
 
     private User createUser(Long id, String email, String passwordHash) {

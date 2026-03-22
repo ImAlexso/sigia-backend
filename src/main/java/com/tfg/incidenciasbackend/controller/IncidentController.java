@@ -107,4 +107,10 @@ public class IncidentController {
         return incidentService.closeIncident(id);
     }
 
+    @PreAuthorize("hasAnyRole('TECHNICIAN','MANAGER','ADMIN')")
+    @GetMapping("/{id}/assignable-technicians")
+    public List<AssignableTechnicianResponse> getAssignableTechnicians(@PathVariable Long id) {
+        return incidentService.getAssignableTechnicians(id);
+    }
+
 }

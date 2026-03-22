@@ -3,8 +3,6 @@ package com.tfg.incidenciasbackend.dto.user;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
-import java.util.List;
-
 @Data
 @AllArgsConstructor
 public class UserProfileResponse {
@@ -12,5 +10,7 @@ public class UserProfileResponse {
     private String firstName;
     private String lastName;
     private String email;
+    private String role;
+    private Long teamId;
     private String teamName;
 }

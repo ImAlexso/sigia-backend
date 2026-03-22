@@ -28,4 +28,6 @@ public interface IncidentService {
 
     IncidentResponse closeIncident(Long id);
 
+    List<AssignableTechnicianResponse> getAssignableTechnicians(Long incidentId);
+
 }

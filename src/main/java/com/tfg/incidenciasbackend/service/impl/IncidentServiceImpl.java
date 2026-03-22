@@ -3,16 +3,7 @@ package com.tfg.incidenciasbackend.service.impl;
 import com.tfg.incidenciasbackend.common.enums.IncidentEventType;
 import com.tfg.incidenciasbackend.common.enums.MessageVisibility;
 import com.tfg.incidenciasbackend.dto.attachment.AttachmentResponse;
-import com.tfg.incidenciasbackend.dto.incident.AssignTechnicianRequest;
-import com.tfg.incidenciasbackend.dto.incident.CreateIncidentRequest;
-import com.tfg.incidenciasbackend.dto.incident.IncidentDetailResponse;
-import com.tfg.incidenciasbackend.dto.incident.IncidentEventResponse;
-import com.tfg.incidenciasbackend.dto.incident.IncidentListResponse;
-import com.tfg.incidenciasbackend.dto.incident.IncidentResponse;
-import com.tfg.incidenciasbackend.dto.incident.PagedIncidentResponse;
-import com.tfg.incidenciasbackend.dto.incident.UpdateIncidentPriorityRequest;
-import com.tfg.incidenciasbackend.dto.incident.UpdateIncidentStatusRequest;
-import com.tfg.incidenciasbackend.dto.incident.UpdateIncidentTeamRequest;
+import com.tfg.incidenciasbackend.dto.incident.*;
 import com.tfg.incidenciasbackend.dto.message.IncidentMessageResponse;
 import com.tfg.incidenciasbackend.entity.Attachment;
 import com.tfg.incidenciasbackend.entity.Category;
@@ -43,8 +34,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import com.tfg.incidenciasbackend.config.AiProperties;
-import com.tfg.incidenciasbackend.dto.incident.AiSuggestionRequest;
-import com.tfg.incidenciasbackend.dto.incident.AiSuggestionResponse;
 import com.tfg.incidenciasbackend.service.IncidentAiService;
 
 import java.time.LocalDateTime;
@@ -901,5 +890,34 @@ public class IncidentServiceImpl implements IncidentService {
         event.setCreatedAt(LocalDateTime.now());
 
         incidentEventRepository.save(event);
+    }
+
+    @Override
+    public List<AssignableTechnicianResponse> getAssignableTechnicians(Long incidentId) {
+        Incident incident = incidentRepository.findById(incidentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Incident not found"));
+
+        User currentUser = currentUserService.getCurrentUser();
+        authorizationService.validateCanAssignTechnician(currentUser, incident);
+
+        if (incident.getCurrentTeam() == null) {
+            throw new BadRequestException("Incident does not have a current team");
+        }
+
+        return userRepository.findActiveTechniciansByTeamId(incident.getCurrentTeam().getId())
+                .stream()
+                .map(this::mapToAssignableTechnicianResponse)
+                .toList();
+    }
+
+    private AssignableTechnicianResponse mapToAssignableTechnicianResponse(User user) {
+        return new AssignableTechnicianResponse(
+                user.getId(),
+                user.getFirstName(),
+                user.getLastName(),
+                user.getEmail(),
+                user.getTeam() != null ? user.getTeam().getId() : null,
+                user.getTeam() != null ? user.getTeam().getName() : null
+        );
     }
 }

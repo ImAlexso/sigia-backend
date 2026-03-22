@@ -50,6 +50,8 @@ class UserControllerTest {
                 "Alex",
                 "Serrano",
                 "user1@incidencias.com",
+                "USER",
+                null,
                 null
         );
 
@@ -60,7 +62,10 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.id").value(1))
                 .andExpect(jsonPath("$.firstName").value("Alex"))
                 .andExpect(jsonPath("$.lastName").value("Serrano"))
-                .andExpect(jsonPath("$.email").value("user1@incidencias.com"));
+                .andExpect(jsonPath("$.email").value("user1@incidencias.com"))
+                .andExpect(jsonPath("$.role").value("USER"))
+                .andExpect(jsonPath("$.teamId").doesNotExist())
+                .andExpect(jsonPath("$.teamName").doesNotExist());
     }
 
     @Test
