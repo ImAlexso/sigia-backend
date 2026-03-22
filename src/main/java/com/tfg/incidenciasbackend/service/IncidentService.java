@@ -28,6 +28,4 @@ public interface IncidentService {
 
     IncidentResponse closeIncident(Long id);
 
-
-
 }

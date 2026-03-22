@@ -29,6 +29,8 @@ class IncidentControllerTest {
     private MockMvc mockMvc;
     private ObjectMapper objectMapper;
 
+
+
     @Mock
     private IncidentService incidentService;
 

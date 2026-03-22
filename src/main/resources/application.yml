@@ -50,3 +50,11 @@ logging:
     root: INFO
     org.springframework.security: INFO
     com.tfg.incidenciasbackend: DEBUG
+app:
+  ai:
+    enabled: ${APP_AI_ENABLED:false}
+    timeout-ms: ${APP_AI_TIMEOUT_MS:4000}
+    endpoint: ${APP_AI_ENDPOINT:}
+    deployment-name: ${APP_AI_DEPLOYMENT_NAME:}
+    api-key: ${APP_AI_API_KEY:}
+    api-version: ${APP_AI_API_VERSION:2024-10-21}

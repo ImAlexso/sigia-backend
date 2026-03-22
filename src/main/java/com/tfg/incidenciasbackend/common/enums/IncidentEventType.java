@@ -3,6 +3,7 @@ package com.tfg.incidenciasbackend.common.enums;
 public enum IncidentEventType {
     INCIDENT_CREATED,
     AI_CLASSIFICATION_ATTEMPTED,
+    AI_CLASSIFICATION_APPLIED,
     AI_CLASSIFICATION_FAILED,
     TEAM_ASSIGNED,
     TECHNICIAN_ASSIGNED,

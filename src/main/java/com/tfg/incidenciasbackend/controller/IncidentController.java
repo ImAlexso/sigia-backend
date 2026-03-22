@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import com.tfg.incidenciasbackend.service.IncidentAiService;
 
 import java.util.List;
 
@@ -15,11 +16,18 @@ import java.util.List;
 public class IncidentController {
 
     private final IncidentService incidentService;
+    private final IncidentAiService incidentAiService;
 
     @PreAuthorize("hasAnyRole('USER','MANAGER','ADMIN')")
     @PostMapping
     public IncidentResponse createIncident(@Valid @RequestBody CreateIncidentRequest request) {
         return incidentService.createIncident(request);
+    }
+
+    @PreAuthorize("hasAnyRole('USER','MANAGER','ADMIN')")
+    @PostMapping("/ai-suggestions")
+    public AiSuggestionResponse suggestIncidentData(@Valid @RequestBody AiSuggestionRequest request) {
+        return incidentAiService.suggestIncidentData(request);
     }
 
     @PreAuthorize("isAuthenticated()")

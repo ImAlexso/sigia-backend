@@ -42,6 +42,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import com.tfg.incidenciasbackend.config.AiProperties;
+import com.tfg.incidenciasbackend.dto.incident.AiSuggestionRequest;
+import com.tfg.incidenciasbackend.dto.incident.AiSuggestionResponse;
+import com.tfg.incidenciasbackend.service.IncidentAiService;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -51,6 +55,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class IncidentServiceImpl implements IncidentService {
 
+    private final IncidentAiService incidentAiService;
+    private final AiProperties aiProperties;
     private final CurrentUserService currentUserService;
     private final AuthorizationService authorizationService;
     private final IncidentStatusRepository incidentStatusRepository;
@@ -66,42 +72,254 @@ public class IncidentServiceImpl implements IncidentService {
     @Override
     public IncidentResponse createIncident(CreateIncidentRequest request) {
 
-        Category category = categoryRepository.findById(request.getCategoryId())
-                .orElseThrow(() -> new ResourceNotFoundException("Category not found"));
+        boolean useAi = Boolean.TRUE.equals(request.getUseAi());
 
-        Priority priority = priorityRepository.findById(request.getPriorityId())
-                .orElseThrow(() -> new ResourceNotFoundException("Priority not found"));
+        IncidentClassificationData classificationData;
+
+        if (useAi) {
+            classificationData = classifyWithAiOrFallback(request);
+        } else {
+            classificationData = classifyManually(request);
+        }
 
         IncidentStatus status = incidentStatusRepository.findByName("OPEN")
                 .orElseThrow(() -> new ResourceNotFoundException("Default status not found"));
-
-        Team defaultTeam = teamRepository.findByName("IT_SUPPORT")
-                .orElseThrow(() -> new ResourceNotFoundException("Default team not found"));
 
         User createdBy = currentUserService.getCurrentUser();
 
         Incident incident = new Incident();
         incident.setReferenceCode(generateReferenceCode());
-        incident.setTitle(request.getTitle());
+        incident.setTitle(classificationData.title());
         incident.setDescription(request.getDescription());
-        incident.setCategory(category);
-        incident.setPriority(priority);
+        incident.setCategory(classificationData.category());
+        incident.setPriority(classificationData.priority());
         incident.setStatus(status);
-        incident.setCurrentTeam(defaultTeam);
+        incident.setCurrentTeam(classificationData.team());
         incident.setCreatedBy(createdBy);
 
         Incident saved = incidentRepository.save(incident);
 
+        if (useAi && aiProperties.isEnabled()) {
+            createAiClassificationAttemptedEvent(saved, createdBy);
+
+            if (classificationData.aiUsed()) {
+                createAiClassificationAppliedEvent(saved, createdBy, classificationData);
+            } else {
+                createAiClassificationFailedEvent(saved, createdBy, classificationData);
+            }
+        }
+
         createEvent(
                 saved,
                 IncidentEventType.INCIDENT_CREATED,
-                "Incidencia creada",
+                "Incident created",
                 createdBy
         );
 
         createTeamAssignedEvent(saved, createdBy);
 
         return mapToResponse(saved);
+    }
+
+    private IncidentClassificationData classifyManually(CreateIncidentRequest request) {
+
+        if (request.getCategoryId() == null) {
+            throw new BadRequestException("categoryId is required when useAi is false");
+        }
+
+        if (request.getPriorityId() == null) {
+            throw new BadRequestException("priorityId is required when useAi is false");
+        }
+
+        if (request.getTeamId() == null) {
+            throw new BadRequestException("teamId is required when useAi is false");
+        }
+
+        Category category = categoryRepository.findById(request.getCategoryId())
+                .orElseThrow(() -> new ResourceNotFoundException("Category not found"));
+
+        Priority priority = priorityRepository.findById(request.getPriorityId())
+                .orElseThrow(() -> new ResourceNotFoundException("Priority not found"));
+
+        Team team = teamRepository.findById(request.getTeamId())
+                .orElseThrow(() -> new ResourceNotFoundException("Team not found"));
+
+        return new IncidentClassificationData(
+                request.getTitle(),
+                category,
+                priority,
+                team,
+                null,
+                null,
+                false
+        );
+    }
+
+    private record IncidentClassificationData(
+            String title,
+            Category category,
+            Priority priority,
+            Team team,
+            String reasoning,
+            Integer confidence,
+            boolean aiUsed
+    ){}
+
+    private IncidentClassificationData classifyWithAiOrFallback(CreateIncidentRequest request) {
+
+        User currentUser = currentUserService.getCurrentUser();
+
+        if (!aiProperties.isEnabled()) {
+            return buildFallbackClassification(request.getTitle());
+        }
+
+        try {
+            AiSuggestionRequest aiRequest = new AiSuggestionRequest();
+            aiRequest.setTitle(request.getTitle());
+            aiRequest.setDescription(request.getDescription());
+
+            AiSuggestionResponse aiResponse = incidentAiService.suggestIncidentData(aiRequest);
+
+            Category category = resolveCategoryFromAiResponse(aiResponse);
+            Priority priority = resolvePriorityFromAiResponse(aiResponse);
+            Team team = resolveTeamFromAiResponse(aiResponse);
+
+            String finalTitle = aiResponse.getSuggestedTitle() != null && !aiResponse.getSuggestedTitle().isBlank()
+                    ? aiResponse.getSuggestedTitle()
+                    : request.getTitle();
+
+            return new IncidentClassificationData(
+                    finalTitle,
+                    category,
+                    priority,
+                    team,
+                    aiResponse.getReasoning(),
+                    aiResponse.getConfidence(),
+                    true
+            );
+
+        } catch (Exception ex) {
+            IncidentClassificationData fallback = buildFallbackClassification(request.getTitle());
+
+            createPrePersistenceAiFailureEvent(currentUser, ex);
+
+            return fallback;
+        }
+    }
+
+    private void createAiClassificationAttemptedEvent(Incident incident, User user) {
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(IncidentEventType.AI_CLASSIFICATION_ATTEMPTED);
+        event.setEventDescription("Automatic classification was attempted");
+        event.setOldValue(null);
+        event.setNewValue(null);
+        event.setCreatedAt(LocalDateTime.now());
+
+        incidentEventRepository.save(event);
+    }
+
+    private void createAiClassificationAppliedEvent(
+            Incident incident,
+            User user,
+            IncidentClassificationData classificationData
+    ) {
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(IncidentEventType.AI_CLASSIFICATION_APPLIED);
+        event.setEventDescription("Automatic classification was successfully applied");
+        event.setOldValue(null);
+        event.setNewValue(
+                "category=" + classificationData.category().getName()
+                        + ", priority=" + classificationData.priority().getName()
+                        + ", team=" + classificationData.team().getName()
+                        + ", confidence=" + classificationData.confidence()
+                        + ", reasoning=" + classificationData.reasoning()
+        );
+        event.setCreatedAt(LocalDateTime.now());
+
+        incidentEventRepository.save(event);
+    }
+
+    private void createAiClassificationFailedEvent(
+            Incident incident,
+            User user,
+            IncidentClassificationData classificationData
+    ) {
+        IncidentEvent event = new IncidentEvent();
+        event.setIncident(incident);
+        event.setPerformedBy(user);
+        event.setEventType(IncidentEventType.AI_CLASSIFICATION_FAILED);
+        event.setEventDescription("Automatic classification failed and fallback values were applied");
+        event.setOldValue(null);
+        event.setNewValue(
+                "category=" + classificationData.category().getName()
+                        + ", priority=" + classificationData.priority().getName()
+                        + ", team=" + classificationData.team().getName()
+                        + ", confidence=" + classificationData.confidence()
+                        + ", reasoning=" + classificationData.reasoning()
+        );
+        event.setCreatedAt(LocalDateTime.now());
+
+        incidentEventRepository.save(event);
+    }
+
+    private void createPrePersistenceAiFailureEvent(User user, Exception ex) {
+        // de momento log, porque aún no existe incident_id
+        System.err.println("AI classification failed for user " + user.getEmail() + ": " + ex.getMessage());
+    }
+
+    private Category resolveCategoryFromAiResponse(AiSuggestionResponse aiResponse) {
+        if (aiResponse.getCategoryId() != null) {
+            return categoryRepository.findById(aiResponse.getCategoryId())
+                    .orElseGet(this::getDefaultCategory);
+        }
+        return getDefaultCategory();
+    }
+
+    private Priority resolvePriorityFromAiResponse(AiSuggestionResponse aiResponse) {
+        if (aiResponse.getPriorityId() != null) {
+            return priorityRepository.findById(aiResponse.getPriorityId())
+                    .orElseGet(this::getDefaultPriority);
+        }
+        return getDefaultPriority();
+    }
+
+    private Team resolveTeamFromAiResponse(AiSuggestionResponse aiResponse) {
+        if (aiResponse.getTeamId() != null) {
+            return teamRepository.findById(aiResponse.getTeamId())
+                    .orElseGet(this::getDefaultTeam);
+        }
+        return getDefaultTeam();
+    }
+
+    private Category getDefaultCategory() {
+        return categoryRepository.findByName("SOFTWARE")
+                .orElseThrow(() -> new ResourceNotFoundException("Default category not found"));
+    }
+
+    private Priority getDefaultPriority() {
+        return priorityRepository.findByName("MEDIUM")
+                .orElseThrow(() -> new ResourceNotFoundException("Default priority not found"));
+    }
+
+    private Team getDefaultTeam() {
+        return teamRepository.findByName("IT_SUPPORT")
+                .orElseThrow(() -> new ResourceNotFoundException("Default team not found"));
+    }
+
+    private IncidentClassificationData buildFallbackClassification(String originalTitle) {
+        return new IncidentClassificationData(
+                originalTitle,
+                getDefaultCategory(),
+                getDefaultPriority(),
+                getDefaultTeam(),
+                "Fallback applied due to AI error or unavailability",
+                0,
+                false
+        );
     }
 
     @Override
@@ -553,7 +771,7 @@ public class IncidentServiceImpl implements IncidentService {
         event.setIncident(incident);
         event.setPerformedBy(user);
         event.setEventType(IncidentEventType.STATUS_CHANGED);
-        event.setEventDescription("Estado cambiado de " + oldValue + " a " + newValue);
+        event.setEventDescription("Status changed from " + oldValue + " to " + newValue);
         event.setOldValue(oldValue);
         event.setNewValue(newValue);
         event.setCreatedAt(LocalDateTime.now());
@@ -566,7 +784,7 @@ public class IncidentServiceImpl implements IncidentService {
         event.setIncident(incident);
         event.setPerformedBy(user);
         event.setEventType(IncidentEventType.PRIORITY_CHANGED);
-        event.setEventDescription("Prioridad cambiada de " + oldValue + " a " + newValue);
+        event.setEventDescription("Priority changed from " + oldValue + " to " + newValue);
         event.setOldValue(oldValue);
         event.setNewValue(newValue);
         event.setCreatedAt(LocalDateTime.now());
@@ -579,7 +797,7 @@ public class IncidentServiceImpl implements IncidentService {
         event.setIncident(incident);
         event.setPerformedBy(user);
         event.setEventType(IncidentEventType.TEAM_CHANGED);
-        event.setEventDescription("Equipo cambiado de " + oldValue + " a " + newValue);
+        event.setEventDescription("Team changed from " + oldValue + " to " + newValue);
         event.setOldValue(oldValue);
         event.setNewValue(newValue);
         event.setCreatedAt(LocalDateTime.now());
@@ -592,7 +810,7 @@ public class IncidentServiceImpl implements IncidentService {
         event.setIncident(incident);
         event.setPerformedBy(user);
         event.setEventType(IncidentEventType.TECHNICIAN_ASSIGNED);
-        event.setEventDescription("Técnico asignado: " + newValue);
+        event.setEventDescription("Technician assigned: " + newValue);
         event.setOldValue(oldValue);
         event.setNewValue(newValue);
         event.setCreatedAt(LocalDateTime.now());
@@ -605,7 +823,7 @@ public class IncidentServiceImpl implements IncidentService {
         event.setIncident(incident);
         event.setPerformedBy(user);
         event.setEventType(IncidentEventType.INCIDENT_RESOLVED);
-        event.setEventDescription("Incidencia resuelta. Estado anterior: " + oldValue);
+        event.setEventDescription("Incident resolved. Previous status: " + oldValue);
         event.setOldValue(oldValue);
         event.setNewValue("RESOLVED");
         event.setCreatedAt(LocalDateTime.now());
@@ -622,7 +840,7 @@ public class IncidentServiceImpl implements IncidentService {
         event.setIncident(incident);
         event.setPerformedBy(user);
         event.setEventType(IncidentEventType.TEAM_ASSIGNED);
-        event.setEventDescription("Equipo asignado: " + incident.getCurrentTeam().getName());
+        event.setEventDescription("Team assigned: " + incident.getCurrentTeam().getName());
         event.setOldValue(null);
         event.setNewValue(incident.getCurrentTeam().getName());
         event.setCreatedAt(LocalDateTime.now());
@@ -635,7 +853,7 @@ public class IncidentServiceImpl implements IncidentService {
         event.setIncident(incident);
         event.setPerformedBy(user);
         event.setEventType(IncidentEventType.INCIDENT_CLOSED);
-        event.setEventDescription("Incidencia cerrada. Estado anterior: " + oldValue);
+        event.setEventDescription("Incident closed. Previous status: " + oldValue);
         event.setOldValue(oldValue);
         event.setNewValue("CLOSED");
         event.setCreatedAt(LocalDateTime.now());
@@ -677,7 +895,7 @@ public class IncidentServiceImpl implements IncidentService {
         event.setIncident(incident);
         event.setPerformedBy(user);
         event.setEventType(IncidentEventType.ASSIGNEE_REMOVED);
-        event.setEventDescription("Técnico desasignado automáticamente: " + removedTechnicianEmail);
+        event.setEventDescription("Technician automatically unassigned: " + removedTechnicianEmail);
         event.setOldValue(removedTechnicianEmail);
         event.setNewValue(null);
         event.setCreatedAt(LocalDateTime.now());

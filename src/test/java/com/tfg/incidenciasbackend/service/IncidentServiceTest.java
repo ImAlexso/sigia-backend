@@ -1,9 +1,7 @@
 package com.tfg.incidenciasbackend.service;
 
-import com.tfg.incidenciasbackend.dto.incident.AssignTechnicianRequest;
-import com.tfg.incidenciasbackend.dto.incident.IncidentResponse;
-import com.tfg.incidenciasbackend.dto.incident.UpdateIncidentPriorityRequest;
-import com.tfg.incidenciasbackend.dto.incident.UpdateIncidentTeamRequest;
+import com.tfg.incidenciasbackend.config.AiProperties;
+import com.tfg.incidenciasbackend.dto.incident.*;
 import com.tfg.incidenciasbackend.entity.Category;
 import com.tfg.incidenciasbackend.entity.Incident;
 import com.tfg.incidenciasbackend.entity.IncidentStatus;
@@ -38,6 +36,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
 class IncidentServiceTest {
@@ -77,6 +76,12 @@ class IncidentServiceTest {
 
     @InjectMocks
     private IncidentServiceImpl incidentService;
+
+    @Mock
+    private IncidentAiService incidentAiService;
+
+    @Mock
+    private AiProperties aiProperties;
 
     @Test
     void shouldThrowWhenResolvingIncidentWithoutAssignedTechnician() {
@@ -467,6 +472,190 @@ class IncidentServiceTest {
         Assertions.assertEquals("Incident not found", exception.getMessage());
     }
 
+    @Test
+    void shouldCreateIncidentManuallyWhenUseAiIsFalse() {
+        CreateIncidentRequest request = new CreateIncidentRequest();
+        request.setUseAi(false);
+        request.setTitle("Manual incident");
+        request.setDescription("Manual description");
+        request.setCategoryId(1L);
+        request.setPriorityId(2L);
+        request.setTeamId(3L);
+
+        Category category = createCategory(1L, "SOFTWARE");
+        Priority priority = createPriority(2L, "MEDIUM");
+        Team team = createTeam(3L, "IT_SUPPORT");
+        IncidentStatus openStatus = createStatus("OPEN");
+        User currentUser = createUser(10L, "user1@incidencias.com", null);
+
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(category));
+        when(priorityRepository.findById(2L)).thenReturn(Optional.of(priority));
+        when(teamRepository.findById(3L)).thenReturn(Optional.of(team));
+        when(incidentStatusRepository.findByName("OPEN")).thenReturn(Optional.of(openStatus));
+        when(currentUserService.getCurrentUser()).thenReturn(currentUser);
+        when(incidentRepository.save(any(Incident.class))).thenAnswer(invocation -> {
+            Incident incident = invocation.getArgument(0);
+            incident.setId(100L);
+            return incident;
+        });
+
+        IncidentResponse response = incidentService.createIncident(request);
+
+        Assertions.assertEquals("Manual incident", response.getTitle());
+        Assertions.assertEquals("SOFTWARE", response.getCategoryName());
+        Assertions.assertEquals("MEDIUM", response.getPriorityName());
+        Assertions.assertEquals("IT_SUPPORT", response.getCurrentTeamName());
+        Assertions.assertEquals("OPEN", response.getStatusName());
+
+        verify(incidentAiService, never()).suggestIncidentData(any());
+        verify(incidentEventRepository, times(2)).save(any());
+    }
+
+    @Test
+    void shouldThrowWhenCreatingIncidentManuallyWithoutRequiredFields() {
+        CreateIncidentRequest request = new CreateIncidentRequest();
+        request.setUseAi(false);
+        request.setTitle("Manual incident");
+        request.setDescription("Manual description");
+        request.setCategoryId(null);
+        request.setPriorityId(2L);
+        request.setTeamId(3L);
+
+        BadRequestException exception = Assertions.assertThrows(
+                BadRequestException.class,
+                () -> incidentService.createIncident(request)
+        );
+
+        Assertions.assertEquals("categoryId is required when useAi is false", exception.getMessage());
+        verify(incidentRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldCreateIncidentUsingAiWhenUseAiIsTrue() {
+        CreateIncidentRequest request = new CreateIncidentRequest();
+        request.setUseAi(true);
+        request.setTitle("VPN connection issue");
+        request.setDescription("I cannot connect to the corporate VPN from home.");
+
+        Category category = createCategory(3L, "NETWORK");
+        Priority priority = createPriority(3L, "HIGH");
+        Team team = createTeam(2L, "NETWORK");
+        IncidentStatus openStatus = createStatus("OPEN");
+        User currentUser = createUser(10L, "user1@incidencias.com", null);
+
+        AiSuggestionResponse aiResponse = new AiSuggestionResponse(
+                true,
+                "VPN Connection Failure",
+                "User cannot connect to the corporate VPN from home.",
+                3L,
+                "NETWORK",
+                3L,
+                "HIGH",
+                2L,
+                "NETWORK",
+                90,
+                "Network connectivity issue related to VPN access."
+        );
+
+        when(aiProperties.isEnabled()).thenReturn(true);
+        when(currentUserService.getCurrentUser()).thenReturn(currentUser);
+        when(incidentAiService.suggestIncidentData(any())).thenReturn(aiResponse);
+        when(categoryRepository.findById(3L)).thenReturn(Optional.of(category));
+        when(priorityRepository.findById(3L)).thenReturn(Optional.of(priority));
+        when(teamRepository.findById(2L)).thenReturn(Optional.of(team));
+        when(incidentStatusRepository.findByName("OPEN")).thenReturn(Optional.of(openStatus));
+        when(incidentRepository.save(any(Incident.class))).thenAnswer(invocation -> {
+            Incident incident = invocation.getArgument(0);
+            incident.setId(101L);
+            return incident;
+        });
+
+        IncidentResponse response = incidentService.createIncident(request);
+
+        Assertions.assertEquals("VPN Connection Failure", response.getTitle());
+        Assertions.assertEquals("NETWORK", response.getCategoryName());
+        Assertions.assertEquals("HIGH", response.getPriorityName());
+        Assertions.assertEquals("NETWORK", response.getCurrentTeamName());
+        Assertions.assertEquals("OPEN", response.getStatusName());
+
+        verify(incidentAiService).suggestIncidentData(any());
+        verify(incidentEventRepository, times(4)).save(any());
+    }
+
+    @Test
+    void shouldCreateIncidentUsingFallbackWhenAiFails() {
+        CreateIncidentRequest request = new CreateIncidentRequest();
+        request.setUseAi(true);
+        request.setTitle("Fallback test");
+        request.setDescription("I want to verify that fallback works correctly.");
+
+        Category defaultCategory = createCategory(1L, "SOFTWARE");
+        Priority defaultPriority = createPriority(2L, "MEDIUM");
+        Team defaultTeam = createTeam(1L, "IT_SUPPORT");
+        IncidentStatus openStatus = createStatus("OPEN");
+        User currentUser = createUser(10L, "user1@incidencias.com", null);
+
+        when(aiProperties.isEnabled()).thenReturn(true);
+        when(currentUserService.getCurrentUser()).thenReturn(currentUser);
+        when(incidentAiService.suggestIncidentData(any())).thenThrow(new RuntimeException("AI error"));
+        when(categoryRepository.findByName("SOFTWARE")).thenReturn(Optional.of(defaultCategory));
+        when(priorityRepository.findByName("MEDIUM")).thenReturn(Optional.of(defaultPriority));
+        when(teamRepository.findByName("IT_SUPPORT")).thenReturn(Optional.of(defaultTeam));
+        when(incidentStatusRepository.findByName("OPEN")).thenReturn(Optional.of(openStatus));
+        when(incidentRepository.save(any(Incident.class))).thenAnswer(invocation -> {
+            Incident incident = invocation.getArgument(0);
+            incident.setId(102L);
+            return incident;
+        });
+
+        IncidentResponse response = incidentService.createIncident(request);
+
+        Assertions.assertEquals("Fallback test", response.getTitle());
+        Assertions.assertEquals("SOFTWARE", response.getCategoryName());
+        Assertions.assertEquals("MEDIUM", response.getPriorityName());
+        Assertions.assertEquals("IT_SUPPORT", response.getCurrentTeamName());
+        Assertions.assertEquals("OPEN", response.getStatusName());
+
+        verify(incidentAiService).suggestIncidentData(any());
+        verify(incidentEventRepository, times(4)).save(any());
+    }
+
+    @Test
+    void shouldCreateIncidentUsingFallbackWhenAiIsDisabledGlobally() {
+        CreateIncidentRequest request = new CreateIncidentRequest();
+        request.setUseAi(true);
+        request.setTitle("AI disabled test");
+        request.setDescription("Testing global AI disable.");
+
+        Category defaultCategory = createCategory(1L, "SOFTWARE");
+        Priority defaultPriority = createPriority(2L, "MEDIUM");
+        Team defaultTeam = createTeam(1L, "IT_SUPPORT");
+        IncidentStatus openStatus = createStatus("OPEN");
+        User currentUser = createUser(10L, "user1@incidencias.com", null);
+
+        when(aiProperties.isEnabled()).thenReturn(false);
+        when(currentUserService.getCurrentUser()).thenReturn(currentUser);
+        when(categoryRepository.findByName("SOFTWARE")).thenReturn(Optional.of(defaultCategory));
+        when(priorityRepository.findByName("MEDIUM")).thenReturn(Optional.of(defaultPriority));
+        when(teamRepository.findByName("IT_SUPPORT")).thenReturn(Optional.of(defaultTeam));
+        when(incidentStatusRepository.findByName("OPEN")).thenReturn(Optional.of(openStatus));
+        when(incidentRepository.save(any(Incident.class))).thenAnswer(invocation -> {
+            Incident incident = invocation.getArgument(0);
+            incident.setId(103L);
+            return incident;
+        });
+
+        IncidentResponse response = incidentService.createIncident(request);
+
+        Assertions.assertEquals("AI disabled test", response.getTitle());
+        Assertions.assertEquals("SOFTWARE", response.getCategoryName());
+        Assertions.assertEquals("MEDIUM", response.getPriorityName());
+        Assertions.assertEquals("IT_SUPPORT", response.getCurrentTeamName());
+
+        verify(incidentAiService, never()).suggestIncidentData(any());
+        verify(incidentEventRepository, times(2)).save(any());
+    }
+
     private IncidentStatus createStatus(String name) {
         IncidentStatus status = new IncidentStatus();
         status.setName(name);
@@ -548,4 +737,24 @@ shouldThrowWhenManagerFromAnotherTeamTriesToManageIncident
 
 shouldThrowWhenIncidentNotFoundWhileUpdatingPriority
 - Comprueba que updateIncidentPriority falla si la incidencia no existe.
+
+shouldCreateIncidentManuallyWhenUseAiIsFalse
+- Comprueba que createIncident crea correctamente una incidencia manual
+  cuando useAi=false y se envían categoryId, priorityId y teamId.
+
+shouldThrowWhenCreatingIncidentManuallyWithoutRequiredFields
+- Comprueba que createIncident falla si useAi=false y falta algún campo obligatorio
+  del modo manual, como categoryId, priorityId o teamId.
+
+shouldCreateIncidentUsingAiWhenUseAiIsTrue
+- Comprueba el flujo feliz de createIncident con useAi=true, aplicando
+  clasificación automática y generando los eventos de IA correspondientes.
+
+shouldCreateIncidentUsingFallbackWhenAiFails
+- Comprueba que createIncident no falla cuando la IA lanza error, y que
+  aplica correctamente los valores por defecto (fallback) y genera los eventos esperados.
+
+shouldCreateIncidentUsingFallbackWhenAiIsDisabledGlobally
+- Comprueba que createIncident usa fallback cuando useAi=true pero la IA está
+  desactivada globalmente en configuración, sin invocar al servicio de IA.
 */
