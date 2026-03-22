@@ -58,7 +58,8 @@ class IncidentMessageControllerTest {
                 10L,
                 "user@incidencias.com",
                 "He reiniciado el equipo y sigue fallando",
-                "PUBLIC"
+                "PUBLIC",
+                java.time.LocalDateTime.now()
         );
 
         when(incidentMessageService.addMessage(eq(10L), any(CreateIncidentMessageRequest.class)))
@@ -72,7 +73,8 @@ class IncidentMessageControllerTest {
                 .andExpect(jsonPath("$.incidentId").value(10))
                 .andExpect(jsonPath("$.authorEmail").value("user@incidencias.com"))
                 .andExpect(jsonPath("$.message").value("He reiniciado el equipo y sigue fallando"))
-                .andExpect(jsonPath("$.visibility").value("PUBLIC"));
+                .andExpect(jsonPath("$.visibility").value("PUBLIC"))
+                .andExpect(jsonPath("$.createdAt").exists());
     }
 
     @Test
@@ -86,7 +88,8 @@ class IncidentMessageControllerTest {
                 20L,
                 "tech@incidencias.com",
                 "Revisar con prioridad por posible incidencia masiva",
-                "INTERNAL"
+                "INTERNAL",
+                java.time.LocalDateTime.now()
         );
 
         when(incidentMessageService.addMessage(eq(20L), any(CreateIncidentMessageRequest.class)))
@@ -100,7 +103,8 @@ class IncidentMessageControllerTest {
                 .andExpect(jsonPath("$.incidentId").value(20))
                 .andExpect(jsonPath("$.authorEmail").value("tech@incidencias.com"))
                 .andExpect(jsonPath("$.message").value("Revisar con prioridad por posible incidencia masiva"))
-                .andExpect(jsonPath("$.visibility").value("INTERNAL"));
+                .andExpect(jsonPath("$.visibility").value("INTERNAL"))
+                .andExpect(jsonPath("$.createdAt").exists());
     }
 
     @Test
@@ -111,14 +115,16 @@ class IncidentMessageControllerTest {
                         30L,
                         "user@incidencias.com",
                         "No me funciona la VPN",
-                        "PUBLIC"
+                        "PUBLIC",
+                        java.time.LocalDateTime.now()
                 ),
                 new IncidentMessageResponse(
                         2L,
                         30L,
                         "tech@incidencias.com",
                         "Estamos revisándolo",
-                        "PUBLIC"
+                        "PUBLIC",
+                        java.time.LocalDateTime.now()
                 )
         );
 
@@ -135,7 +141,8 @@ class IncidentMessageControllerTest {
                 .andExpect(jsonPath("$[1].incidentId").value(30))
                 .andExpect(jsonPath("$[1].authorEmail").value("tech@incidencias.com"))
                 .andExpect(jsonPath("$[1].message").value("Estamos revisándolo"))
-                .andExpect(jsonPath("$[1].visibility").value("PUBLIC"));
+                .andExpect(jsonPath("$[1].visibility").value("PUBLIC"))
+                .andExpect(jsonPath("$[0].createdAt").exists());
     }
 
     @Test
@@ -159,7 +166,8 @@ class IncidentMessageControllerTest {
                 50L,
                 "tech@incidencias.com",
                 "Mensaje de prueba",
-                "INTERNAL"
+                "INTERNAL",
+                java.time.LocalDateTime.now()
         );
 
         when(incidentMessageService.addMessage(eq(50L), any(CreateIncidentMessageRequest.class)))
@@ -200,7 +208,8 @@ class IncidentMessageControllerTest {
                 70L,
                 "user@incidencias.com",
                 "Mensaje público",
-                "PUBLIC"
+                "PUBLIC",
+                java.time.LocalDateTime.now()
         );
 
         when(incidentMessageService.addMessage(eq(70L), any(CreateIncidentMessageRequest.class)))

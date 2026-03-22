@@ -23,6 +23,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -70,6 +71,7 @@ class IncidentMessageServiceTest {
         savedMessage.setAuthor(currentUser);
         savedMessage.setMessage("Necesito ayuda con Outlook");
         savedMessage.setVisibility(MessageVisibility.PUBLIC);
+        savedMessage.setCreatedAt(LocalDateTime.now());
 
         when(incidentRepository.findById(incidentId)).thenReturn(Optional.of(incident));
         when(currentUserService.getCurrentUser()).thenReturn(currentUser);
@@ -82,6 +84,7 @@ class IncidentMessageServiceTest {
         Assertions.assertEquals("user@incidencias.com", response.getAuthorEmail());
         Assertions.assertEquals("Necesito ayuda con Outlook", response.getMessage());
         Assertions.assertEquals("PUBLIC", response.getVisibility());
+        Assertions.assertNotNull(response.getCreatedAt());
 
         ArgumentCaptor<IncidentMessage> captor = ArgumentCaptor.forClass(IncidentMessage.class);
         verify(incidentMessageRepository).save(captor.capture());
@@ -110,6 +113,7 @@ class IncidentMessageServiceTest {
         savedMessage.setAuthor(currentUser);
         savedMessage.setMessage("Revisado internamente por soporte");
         savedMessage.setVisibility(MessageVisibility.INTERNAL);
+        savedMessage.setCreatedAt(LocalDateTime.now());
 
         when(incidentRepository.findById(incidentId)).thenReturn(Optional.of(incident));
         when(currentUserService.getCurrentUser()).thenReturn(currentUser);
@@ -120,6 +124,7 @@ class IncidentMessageServiceTest {
 
         Assertions.assertEquals("INTERNAL", response.getVisibility());
         Assertions.assertEquals("tech@incidencias.com", response.getAuthorEmail());
+        Assertions.assertNotNull(response.getCreatedAt());
 
         verify(authorizationService).validateIncidentAccess(currentUser, incident);
         verify(incidentEventRepository).save(any());
@@ -203,14 +208,22 @@ class IncidentMessageServiceTest {
         User currentUser = createUser(50L, "user@incidencias.com", null);
 
         IncidentMessage publicMessage = createMessage(
-                1L, incident, createUser(60L, "tech1@incidencias.com", createTeam(1L, "IT_SUPPORT")),
-                "Mensaje público", MessageVisibility.PUBLIC
+                1L,
+                incident,
+                createUser(60L, "tech1@incidencias.com", createTeam(1L, "IT_SUPPORT")),
+                "Mensaje público",
+                MessageVisibility.PUBLIC
         );
+        publicMessage.setCreatedAt(LocalDateTime.now().minusMinutes(5));
 
         IncidentMessage internalMessage = createMessage(
-                2L, incident, createUser(61L, "tech2@incidencias.com", createTeam(1L, "IT_SUPPORT")),
-                "Mensaje interno", MessageVisibility.INTERNAL
+                2L,
+                incident,
+                createUser(61L, "tech2@incidencias.com", createTeam(1L, "IT_SUPPORT")),
+                "Mensaje interno",
+                MessageVisibility.INTERNAL
         );
+        internalMessage.setCreatedAt(LocalDateTime.now());
 
         when(incidentRepository.findById(incidentId)).thenReturn(Optional.of(incident));
         when(currentUserService.getCurrentUser()).thenReturn(currentUser);
@@ -222,6 +235,7 @@ class IncidentMessageServiceTest {
         Assertions.assertEquals(1, response.size());
         Assertions.assertEquals("Mensaje público", response.get(0).getMessage());
         Assertions.assertEquals("PUBLIC", response.get(0).getVisibility());
+        Assertions.assertNotNull(response.get(0).getCreatedAt());
     }
 
     @Test
@@ -232,14 +246,22 @@ class IncidentMessageServiceTest {
         User currentUser = createUser(70L, "manager@incidencias.com", createTeam(1L, "IT_SUPPORT"));
 
         IncidentMessage publicMessage = createMessage(
-                1L, incident, createUser(71L, "tech1@incidencias.com", createTeam(1L, "IT_SUPPORT")),
-                "Mensaje público", MessageVisibility.PUBLIC
+                1L,
+                incident,
+                createUser(71L, "tech1@incidencias.com", createTeam(1L, "IT_SUPPORT")),
+                "Mensaje público",
+                MessageVisibility.PUBLIC
         );
+        publicMessage.setCreatedAt(LocalDateTime.now().minusMinutes(5));
 
         IncidentMessage internalMessage = createMessage(
-                2L, incident, createUser(72L, "tech2@incidencias.com", createTeam(1L, "IT_SUPPORT")),
-                "Mensaje interno", MessageVisibility.INTERNAL
+                2L,
+                incident,
+                createUser(72L, "tech2@incidencias.com", createTeam(1L, "IT_SUPPORT")),
+                "Mensaje interno",
+                MessageVisibility.INTERNAL
         );
+        internalMessage.setCreatedAt(LocalDateTime.now());
 
         when(incidentRepository.findById(incidentId)).thenReturn(Optional.of(incident));
         when(currentUserService.getCurrentUser()).thenReturn(currentUser);
@@ -252,6 +274,8 @@ class IncidentMessageServiceTest {
         Assertions.assertEquals("Mensaje público", response.get(0).getMessage());
         Assertions.assertEquals("Mensaje interno", response.get(1).getMessage());
         Assertions.assertEquals("INTERNAL", response.get(1).getVisibility());
+        Assertions.assertNotNull(response.get(0).getCreatedAt());
+        Assertions.assertNotNull(response.get(1).getCreatedAt());
     }
 
     @Test

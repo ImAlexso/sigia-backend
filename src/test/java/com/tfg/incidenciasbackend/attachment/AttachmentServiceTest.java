@@ -26,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -82,6 +83,7 @@ class AttachmentServiceTest {
         when(attachmentRepository.save(any(Attachment.class))).thenAnswer(inv -> {
             Attachment att = inv.getArgument(0);
             att.setId(100L);
+            att.setCreatedAt(LocalDateTime.now());
             return att;
         });
 
@@ -98,6 +100,7 @@ class AttachmentServiceTest {
         Assertions.assertEquals(123L, response.getFileSize());
         Assertions.assertEquals("tech@incidencias.com", response.getUploadedByEmail());
         Assertions.assertEquals("USER_EVIDENCE", response.getAttachmentType());
+        Assertions.assertNotNull(response.getCreatedAt());
 
         verify(blobStorageService).uploadFile(any(MultipartFile.class), startsWith("incidents/" + incidentId + "/"));
         verify(attachmentRepository).save(any(Attachment.class));
@@ -335,6 +338,7 @@ class AttachmentServiceTest {
 
         Assertions.assertEquals(1, responses.size());
         Assertions.assertEquals("active.txt", responses.get(0).getOriginalFileName());
+        Assertions.assertNotNull(responses.get(0).getCreatedAt());
     }
 
     @Test
@@ -552,6 +556,7 @@ class AttachmentServiceTest {
         attachment.setContentType("text/plain");
         attachment.setFileSize(123L);
         attachment.setIsDeleted(isDeleted);
+        attachment.setCreatedAt(LocalDateTime.now());
         return attachment;
     }
 
