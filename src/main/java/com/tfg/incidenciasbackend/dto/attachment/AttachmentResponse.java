@@ -3,6 +3,8 @@ package com.tfg.incidenciasbackend.dto.attachment;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
+import java.time.LocalDateTime;
+
 @Getter
 @AllArgsConstructor
 public class AttachmentResponse {
@@ -14,4 +16,5 @@ public class AttachmentResponse {
     private Long fileSize;
     private String uploadedByEmail;
     private String attachmentType;
+    private LocalDateTime createdAt;
 }

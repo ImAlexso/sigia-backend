@@ -728,7 +728,8 @@ public class IncidentServiceImpl implements IncidentService {
                 message.getIncident().getId(),
                 message.getAuthor().getEmail(),
                 message.getMessage(),
-                message.getVisibility().name()
+                message.getVisibility().name(),
+                message.getCreatedAt()
         );
     }
 
@@ -740,7 +741,8 @@ public class IncidentServiceImpl implements IncidentService {
                 attachment.getContentType(),
                 attachment.getFileSize(),
                 attachment.getUploadedBy().getEmail(),
-                attachment.getAttachmentType().name()
+                attachment.getAttachmentType().name(),
+                attachment.getCreatedAt()
         );
     }
 

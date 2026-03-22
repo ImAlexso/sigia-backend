@@ -99,7 +99,8 @@ public class IncidentMessageServiceImpl implements IncidentMessageService {
                 message.getIncident().getId(),
                 message.getAuthor().getEmail(),
                 message.getMessage(),
-                message.getVisibility().name()
+                message.getVisibility().name(),
+                message.getCreatedAt()
         );
     }
 

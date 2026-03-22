@@ -177,7 +177,8 @@ public class AttachmentServiceImpl implements AttachmentService {
                 attachment.getContentType(),
                 attachment.getFileSize(),
                 attachment.getUploadedBy().getEmail(),
-                attachment.getAttachmentType().name()
+                attachment.getAttachmentType().name(),
+                attachment.getCreatedAt()
         );
     }
 

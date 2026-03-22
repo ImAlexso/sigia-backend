@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import com.tfg.incidenciasbackend.dto.attachment.DownloadUrlResponse;
 
 import java.util.List;
 
@@ -29,11 +30,13 @@ public class AttachmentController {
 
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/{attachmentId}/download-url")
-    public String getDownloadUrl(
+    public DownloadUrlResponse getDownloadUrl(
             @PathVariable Long incidentId,
             @PathVariable Long attachmentId
     ) {
-        return attachmentService.getDownloadUrl(incidentId, attachmentId);
+        return new DownloadUrlResponse(
+                attachmentService.getDownloadUrl(incidentId, attachmentId)
+        );
     }
 
     @PreAuthorize("isAuthenticated()")
