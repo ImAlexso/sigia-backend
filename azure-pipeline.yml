@@ -1,0 +1,72 @@
+trigger:
+  - main
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  IMAGE_NAME: 'incidencias-backend'
+  ACR_LOGIN_SERVER: 'TU_ACR.azurecr.io'
+  TAG: 'latest'
+
+stages:
+  - stage: CI
+    displayName: 'Build and Test'
+    jobs:
+      - job: BuildTestPackage
+        displayName: 'Build, Test and Package'
+        steps:
+          - checkout: self
+
+          - task: UseJavaVersion@1
+            inputs:
+              versionSpec: '21'
+              architecture: 'x64'
+
+          - script: chmod +x mvnw
+            displayName: 'Give execute permission to mvnw'
+
+          - script: ./mvnw clean test
+            displayName: 'Run tests'
+
+          - script: ./mvnw clean package -DskipTests
+            displayName: 'Build jar'
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish jar artifact'
+            inputs:
+              targetPath: '$(System.DefaultWorkingDirectory)/target'
+              artifact: 'jar-artifact'
+              publishLocation: 'pipeline'
+
+  - stage: Publish
+    displayName: 'Build and Push Docker Image'
+    dependsOn: CI
+    condition: succeeded()
+    jobs:
+      - job: DockerPublish
+        displayName: 'Docker Build and Push'
+        steps:
+          - checkout: self
+
+          - task: DownloadPipelineArtifact@2
+            displayName: 'Download jar artifact'
+            inputs:
+              artifact: 'jar-artifact'
+              path: '$(System.DefaultWorkingDirectory)/target'
+
+          - task: Docker@2
+            displayName: 'Login to ACR'
+            inputs:
+              command: login
+              containerRegistry: 'svc-incidencias-dev'
+
+          - task: Docker@2
+            displayName: 'Build and Push Docker Image'
+            inputs:
+              command: 'buildAndPush'
+              containerRegistry: 'svc-incidencias-dev'
+              repository: '$(IMAGE_NAME)'
+              dockerfile: '$(System.DefaultWorkingDirectory)/Dockerfile'
+              tags: |
+                $(TAG)
