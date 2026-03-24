@@ -149,6 +149,7 @@ class UserServiceTest {
         currentUser.setTeam(team);
 
         when(currentUserService.getCurrentUser()).thenReturn(currentUser);
+        when(userRepository.findByIdWithTeam(1L)).thenReturn(java.util.Optional.of(currentUser));
 
         UsernamePasswordAuthenticationToken authentication =
                 new UsernamePasswordAuthenticationToken(

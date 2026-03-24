@@ -1,0 +1,54 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;MODE=MSSQLServer;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+
+  flyway:
+    enabled: false
+
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+  mvc:
+    contentnegotiation:
+      favor-path-extension: false
+      favor-parameter: false
+
+security:
+  jwt:
+    secret: test-secret-test-secret-test-secret-test-secret
+    expiration: 86400000
+
+azure:
+  storage:
+    blob:
+      connection-string: UseDevelopmentStorage=true
+      container-name: test-container
+
+logging:
+  level:
+    root: WARN
+    org.springframework.security: WARN
+    com.tfg.incidenciasbackend: WARN
+
+app:
+  ai:
+    enabled: false
+    timeout-ms: 4000
+    endpoint: ""
+    deployment-name: ""
+    api-key: ""
+    api-version: 2024-10-21

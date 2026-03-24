@@ -1,0 +1,8 @@
+.git
+.gitignore
+.idea
+node_modules
+target/*
+!target/*.jar
+README.md
+.azure
