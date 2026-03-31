@@ -10,7 +10,7 @@ public interface IncidentService {
 
     IncidentResponse getIncidentById(Long id);
 
-    PagedIncidentResponse getAllIncidents(String status, String priority, int page, int size);
+    PagedIncidentResponse getAllIncidents(String status, String priority, Boolean mine, Boolean unassigned, int page, int size);
 
     List<IncidentEventResponse> getEventsByIncidentId(Long incidentId);
 

@@ -36,6 +36,7 @@ import org.springframework.stereotype.Service;
 import com.tfg.incidenciasbackend.config.AiProperties;
 import com.tfg.incidenciasbackend.service.IncidentAiService;
 import com.tfg.incidenciasbackend.service.NotificationService;
+import com.tfg.incidenciasbackend.repository.UserRoleRepository;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -45,6 +46,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class IncidentServiceImpl implements IncidentService {
 
+    private final UserRoleRepository userRoleRepository;
     private final NotificationService notificationService;
     private final IncidentAiService incidentAiService;
     private final AiProperties aiProperties;
@@ -326,7 +328,11 @@ public class IncidentServiceImpl implements IncidentService {
     }
 
     @Override
-    public PagedIncidentResponse getAllIncidents(String status, String priority, int page, int size) {
+    public PagedIncidentResponse getAllIncidents(String status, String priority, Boolean mine, Boolean unassigned, int page, int size) {
+
+        if (Boolean.TRUE.equals(mine) && Boolean.TRUE.equals(unassigned)) {
+            throw new BadRequestException("mine and unassigned cannot both be true");
+        }
 
         Pageable pageable = PageRequest.of(page, size);
         Page<Incident> incidentsPage;
@@ -359,13 +365,29 @@ public class IncidentServiceImpl implements IncidentService {
                 throw new BadRequestException("Technician does not belong to any team");
             }
 
-            incidentsPage = incidentRepository.findVisibleForTechnician(
-                    currentUser.getId(),
-                    currentUser.getTeam().getId(),
-                    status,
-                    priority,
-                    pageable
-            );
+            if (Boolean.TRUE.equals(mine)) {
+                incidentsPage = incidentRepository.findAssignedToTechnician(
+                        currentUser.getId(),
+                        status,
+                        priority,
+                        pageable
+                );
+            } else if (Boolean.TRUE.equals(unassigned)) {
+                incidentsPage = incidentRepository.findUnassignedInTeam(
+                        currentUser.getTeam().getId(),
+                        status,
+                        priority,
+                        pageable
+                );
+            } else {
+                incidentsPage = incidentRepository.findVisibleForTechnician(
+                        currentUser.getId(),
+                        currentUser.getTeam().getId(),
+                        status,
+                        priority,
+                        pageable
+                );
+            }
         } else if (authorizationService.isEndUser(currentUser)) {
             incidentsPage = incidentRepository.findVisibleForUser(
                     currentUser.getId(),
@@ -441,10 +463,15 @@ public class IncidentServiceImpl implements IncidentService {
                 incident.getDescription(),
                 incident.getCreatedBy().getEmail(),
 
+                // técnico
                 incident.getAssignedTechnician() != null ? incident.getAssignedTechnician().getId() : null,
                 incident.getAssignedTechnician() != null ? incident.getAssignedTechnician().getEmail() : null,
+                incident.getAssignedTechnician() != null ? buildUserDisplayName(incident.getAssignedTechnician()) : null,
 
+                // ⚠️ SOLO UNA VEZ
                 incident.getCurrentTeam().getName(),
+
+                // resto
                 incident.getCategory().getName(),
                 incident.getPriority().getName(),
                 incident.getStatus().getName(),
@@ -844,7 +871,10 @@ public class IncidentServiceImpl implements IncidentService {
         return new IncidentMessageResponse(
                 message.getId(),
                 message.getIncident().getId(),
-                message.getAuthor().getEmail(),
+                message.getAuthor() != null ? message.getAuthor().getId() : null,
+                buildUserDisplayName(message.getAuthor()),
+                message.getAuthor() != null ? message.getAuthor().getEmail() : null,
+                resolvePrimaryRoleName(message.getAuthor()),
                 message.getMessage(),
                 message.getVisibility().name(),
                 message.getCreatedAt()
@@ -862,6 +892,33 @@ public class IncidentServiceImpl implements IncidentService {
                 attachment.getAttachmentType().name(),
                 attachment.getCreatedAt()
         );
+    }
+
+    private String buildUserDisplayName(User user) {
+        if (user == null) {
+            return null;
+        }
+
+        String firstName = user.getFirstName() != null ? user.getFirstName().trim() : "";
+        String lastName = user.getLastName() != null ? user.getLastName().trim() : "";
+
+        String fullName = (firstName + " " + lastName).trim();
+
+        if (!fullName.isBlank()) {
+            return fullName;
+        }
+
+        return user.getEmail();
+    }
+
+    private String resolvePrimaryRoleName(User user) {
+        if (user == null || user.getId() == null) {
+            return null;
+        }
+
+        return userRoleRepository.findRoleNamesByUserId(user.getId()).stream()
+                .findFirst()
+                .orElse(null);
     }
 
     private void createEvent(Incident incident, IncidentEventType type, String description, User user) {

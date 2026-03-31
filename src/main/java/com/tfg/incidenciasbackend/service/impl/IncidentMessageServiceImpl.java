@@ -8,19 +8,20 @@ import com.tfg.incidenciasbackend.entity.Incident;
 import com.tfg.incidenciasbackend.entity.IncidentEvent;
 import com.tfg.incidenciasbackend.entity.IncidentMessage;
 import com.tfg.incidenciasbackend.entity.User;
+import com.tfg.incidenciasbackend.exception.BadRequestException;
 import com.tfg.incidenciasbackend.exception.ResourceNotFoundException;
 import com.tfg.incidenciasbackend.repository.IncidentEventRepository;
 import com.tfg.incidenciasbackend.repository.IncidentMessageRepository;
 import com.tfg.incidenciasbackend.repository.IncidentRepository;
-import com.tfg.incidenciasbackend.repository.UserRepository;
+import com.tfg.incidenciasbackend.repository.UserRoleRepository;
 import com.tfg.incidenciasbackend.service.AuthorizationService;
 import com.tfg.incidenciasbackend.service.CurrentUserService;
 import com.tfg.incidenciasbackend.service.IncidentMessageService;
+import com.tfg.incidenciasbackend.service.NotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import com.tfg.incidenciasbackend.exception.BadRequestException;
-import com.tfg.incidenciasbackend.service.NotificationService;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -33,7 +34,7 @@ public class IncidentMessageServiceImpl implements IncidentMessageService {
     private final IncidentEventRepository incidentEventRepository;
     private final IncidentRepository incidentRepository;
     private final IncidentMessageRepository incidentMessageRepository;
-    private final UserRepository userRepository;
+    private final UserRoleRepository userRoleRepository;
 
     @Override
     public IncidentMessageResponse addMessage(Long incidentId, CreateIncidentMessageRequest request) {
@@ -67,13 +68,14 @@ public class IncidentMessageServiceImpl implements IncidentMessageService {
                 "Nuevo mensaje añadido",
                 currentUser
         );
+
         if (saved.getVisibility() == MessageVisibility.INTERNAL) {
             notificationService.notifyInternalMessageAdded(incident, saved);
         } else {
             notificationService.notifyPublicMessageAdded(incident, saved);
         }
 
-        return mapToResponse(saved);
+        return mapToMessageResponse(saved);
     }
 
     @Override
@@ -84,27 +86,28 @@ public class IncidentMessageServiceImpl implements IncidentMessageService {
 
         User currentUser = currentUserService.getCurrentUser();
 
-        // 🔐 VALIDAR ACCESO
         authorizationService.validateIncidentAccess(currentUser, incident);
 
         return incidentMessageRepository.findByIncidentId(incidentId)
                 .stream()
-                // 🚫 USER NO VE MENSAJES INTERNOS
                 .filter(msg -> {
                     if (msg.getVisibility() == MessageVisibility.INTERNAL) {
                         return !authorizationService.isEndUser(currentUser);
                     }
                     return true;
                 })
-                .map(this::mapToResponse)
+                .map(this::mapToMessageResponse)
                 .toList();
     }
 
-    private IncidentMessageResponse mapToResponse(IncidentMessage message) {
+    private IncidentMessageResponse mapToMessageResponse(IncidentMessage message) {
         return new IncidentMessageResponse(
                 message.getId(),
                 message.getIncident().getId(),
-                message.getAuthor().getEmail(),
+                message.getAuthor() != null ? message.getAuthor().getId() : null,
+                buildUserDisplayName(message.getAuthor()),
+                message.getAuthor() != null ? message.getAuthor().getEmail() : null,
+                resolvePrimaryRoleName(message.getAuthor()),
                 message.getMessage(),
                 message.getVisibility().name(),
                 message.getCreatedAt()
@@ -112,14 +115,41 @@ public class IncidentMessageServiceImpl implements IncidentMessageService {
     }
 
     private void createEvent(Incident incident, IncidentEventType type, String description, User user) {
-
         IncidentEvent event = new IncidentEvent();
         event.setIncident(incident);
         event.setPerformedBy(user);
         event.setEventType(type);
         event.setEventDescription(description);
-        event.setCreatedAt(java.time.LocalDateTime.now());
+        event.setCreatedAt(LocalDateTime.now());
 
         incidentEventRepository.save(event);
+    }
+
+    private String buildUserDisplayName(User user) {
+        if (user == null) {
+            return null;
+        }
+
+        String firstName = user.getFirstName() != null ? user.getFirstName().trim() : "";
+        String lastName = user.getLastName() != null ? user.getLastName().trim() : "";
+
+        String fullName = (firstName + " " + lastName).trim();
+
+        if (!fullName.isBlank()) {
+            return fullName;
+        }
+
+        return user.getEmail();
+    }
+
+    private String resolvePrimaryRoleName(User user) {
+        if (user == null || user.getId() == null) {
+            return null;
+        }
+
+        return userRoleRepository.findRoleNamesByUserId(user.getId())
+                .stream()
+                .findFirst()
+                .orElse(null);
     }
 }

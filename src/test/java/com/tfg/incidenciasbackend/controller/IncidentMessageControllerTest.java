@@ -56,7 +56,10 @@ class IncidentMessageControllerTest {
         IncidentMessageResponse response = new IncidentMessageResponse(
                 1L,
                 10L,
+                5L,
+                "Usuario Uno",
                 "user@incidencias.com",
+                "USER",
                 "He reiniciado el equipo y sigue fallando",
                 "PUBLIC",
                 java.time.LocalDateTime.now()
@@ -71,7 +74,10 @@ class IncidentMessageControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(1))
                 .andExpect(jsonPath("$.incidentId").value(10))
+                .andExpect(jsonPath("$.authorId").value(5))
+                .andExpect(jsonPath("$.authorName").value("Usuario Uno"))
                 .andExpect(jsonPath("$.authorEmail").value("user@incidencias.com"))
+                .andExpect(jsonPath("$.authorRole").value("USER"))
                 .andExpect(jsonPath("$.message").value("He reiniciado el equipo y sigue fallando"))
                 .andExpect(jsonPath("$.visibility").value("PUBLIC"))
                 .andExpect(jsonPath("$.createdAt").exists());
@@ -86,7 +92,10 @@ class IncidentMessageControllerTest {
         IncidentMessageResponse response = new IncidentMessageResponse(
                 2L,
                 20L,
+                7L,
+                "Técnico Uno",
                 "tech@incidencias.com",
+                "TECHNICIAN",
                 "Revisar con prioridad por posible incidencia masiva",
                 "INTERNAL",
                 java.time.LocalDateTime.now()
@@ -101,7 +110,10 @@ class IncidentMessageControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(2))
                 .andExpect(jsonPath("$.incidentId").value(20))
+                .andExpect(jsonPath("$.authorId").value(7))
+                .andExpect(jsonPath("$.authorName").value("Técnico Uno"))
                 .andExpect(jsonPath("$.authorEmail").value("tech@incidencias.com"))
+                .andExpect(jsonPath("$.authorRole").value("TECHNICIAN"))
                 .andExpect(jsonPath("$.message").value("Revisar con prioridad por posible incidencia masiva"))
                 .andExpect(jsonPath("$.visibility").value("INTERNAL"))
                 .andExpect(jsonPath("$.createdAt").exists());
@@ -113,7 +125,10 @@ class IncidentMessageControllerTest {
                 new IncidentMessageResponse(
                         1L,
                         30L,
+                        5L,
+                        "Usuario Uno",
                         "user@incidencias.com",
+                        "USER",
                         "No me funciona la VPN",
                         "PUBLIC",
                         java.time.LocalDateTime.now()
@@ -121,7 +136,10 @@ class IncidentMessageControllerTest {
                 new IncidentMessageResponse(
                         2L,
                         30L,
+                        7L,
+                        "Técnico Uno",
                         "tech@incidencias.com",
+                        "TECHNICIAN",
                         "Estamos revisándolo",
                         "PUBLIC",
                         java.time.LocalDateTime.now()
@@ -134,12 +152,18 @@ class IncidentMessageControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(1))
                 .andExpect(jsonPath("$[0].incidentId").value(30))
+                .andExpect(jsonPath("$[0].authorId").value(5))
+                .andExpect(jsonPath("$[0].authorName").value("Usuario Uno"))
                 .andExpect(jsonPath("$[0].authorEmail").value("user@incidencias.com"))
+                .andExpect(jsonPath("$[0].authorRole").value("USER"))
                 .andExpect(jsonPath("$[0].message").value("No me funciona la VPN"))
                 .andExpect(jsonPath("$[0].visibility").value("PUBLIC"))
                 .andExpect(jsonPath("$[1].id").value(2))
                 .andExpect(jsonPath("$[1].incidentId").value(30))
+                .andExpect(jsonPath("$[1].authorId").value(7))
+                .andExpect(jsonPath("$[1].authorName").value("Técnico Uno"))
                 .andExpect(jsonPath("$[1].authorEmail").value("tech@incidencias.com"))
+                .andExpect(jsonPath("$[1].authorRole").value("TECHNICIAN"))
                 .andExpect(jsonPath("$[1].message").value("Estamos revisándolo"))
                 .andExpect(jsonPath("$[1].visibility").value("PUBLIC"))
                 .andExpect(jsonPath("$[0].createdAt").exists());
@@ -164,7 +188,10 @@ class IncidentMessageControllerTest {
         IncidentMessageResponse response = new IncidentMessageResponse(
                 3L,
                 50L,
+                7L,
+                "Técnico Uno",
                 "tech@incidencias.com",
+                "TECHNICIAN",
                 "Mensaje de prueba",
                 "INTERNAL",
                 java.time.LocalDateTime.now()
@@ -206,7 +233,10 @@ class IncidentMessageControllerTest {
         IncidentMessageResponse response = new IncidentMessageResponse(
                 4L,
                 70L,
+                5L,
+                "Usuario Uno",
                 "user@incidencias.com",
+                "USER",
                 "Mensaje público",
                 "PUBLIC",
                 java.time.LocalDateTime.now()

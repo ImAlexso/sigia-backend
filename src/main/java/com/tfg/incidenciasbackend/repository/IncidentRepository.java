@@ -65,4 +65,32 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
             @Param("priority") String priority,
             Pageable pageable
     );
+    @Query("""
+    SELECT i
+    FROM Incident i
+    WHERE i.assignedTechnician.id = :technicianId
+      AND (:status IS NULL OR i.status.name = :status)
+      AND (:priority IS NULL OR i.priority.name = :priority)
+""")
+    Page<Incident> findAssignedToTechnician(
+            @Param("technicianId") Long technicianId,
+            @Param("status") String status,
+            @Param("priority") String priority,
+            Pageable pageable
+    );
+
+    @Query("""
+    SELECT i
+    FROM Incident i
+    WHERE i.currentTeam.id = :teamId
+      AND i.assignedTechnician IS NULL
+      AND (:status IS NULL OR i.status.name = :status)
+      AND (:priority IS NULL OR i.priority.name = :priority)
+""")
+    Page<Incident> findUnassignedInTeam(
+            @Param("teamId") Long teamId,
+            @Param("status") String status,
+            @Param("priority") String priority,
+            Pageable pageable
+    );
 }

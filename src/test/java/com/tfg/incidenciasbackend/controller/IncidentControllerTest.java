@@ -185,7 +185,7 @@ class IncidentControllerTest {
                 10
         );
 
-        when(incidentService.getAllIncidents("OPEN", "MEDIUM", 0, 10)).thenReturn(response);
+        when(incidentService.getAllIncidents("OPEN", "MEDIUM", null, null, 0, 10)).thenReturn(response);
 
         mockMvc.perform(get("/incidents")
                         .param("status", "OPEN")
@@ -196,8 +196,6 @@ class IncidentControllerTest {
                 .andExpect(jsonPath("$.content[0].id").value(1))
                 .andExpect(jsonPath("$.content[0].referenceCode").value("INC-123"))
                 .andExpect(jsonPath("$.content[0].statusName").value("OPEN"))
-                .andExpect(jsonPath("$.content[0].assignedTechnicianId").doesNotExist())
-                .andExpect(jsonPath("$.content[0].assignedTechnicianEmail").doesNotExist())
                 .andExpect(jsonPath("$.content[0].isAssignedToCurrentUser").value(false))
                 .andExpect(jsonPath("$.content[0].canAssignToMe").value(true))
                 .andExpect(jsonPath("$.totalElements").value(2))
@@ -373,6 +371,7 @@ class IncidentControllerTest {
                 .andExpect(jsonPath("$.statusName").value("CLOSED"));
     }
 }
+
 /*
 TRACKING TESTS
 

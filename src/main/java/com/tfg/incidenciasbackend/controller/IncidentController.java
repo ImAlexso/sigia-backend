@@ -41,10 +41,12 @@ public class IncidentController {
     public PagedIncidentResponse getAllIncidents(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String priority,
+            @RequestParam(required = false) Boolean mine,
+            @RequestParam(required = false) Boolean unassigned,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        return incidentService.getAllIncidents(status, priority, page, size);
+        return incidentService.getAllIncidents(status, priority, mine, unassigned, page, size);
     }
 
     @PreAuthorize("isAuthenticated()")

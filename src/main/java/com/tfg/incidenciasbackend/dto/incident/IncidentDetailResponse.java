@@ -20,6 +20,7 @@ public class IncidentDetailResponse {
 
     private Long assignedTechnicianId;
     private String assignedTechnicianEmail;
+    private String assignedTechnicianName;
 
     private String currentTeamName;
     private String categoryName;
