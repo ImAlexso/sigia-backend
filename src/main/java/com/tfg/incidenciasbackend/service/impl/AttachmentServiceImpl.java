@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import com.tfg.incidenciasbackend.service.NotificationService;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -30,6 +31,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AttachmentServiceImpl implements AttachmentService {
 
+    private final NotificationService notificationService;
     private final AuthorizationService authorizationService;
     private final CurrentUserService currentUserService;
     private final AzureBlobService azureBlobService;
@@ -87,6 +89,7 @@ public class AttachmentServiceImpl implements AttachmentService {
                 "Adjunto subido: " + saved.getOriginalFileName(),
                 currentUser
         );
+        notificationService.notifyAttachmentUploaded(incident, saved);
 
         return mapToResponse(saved);
     }

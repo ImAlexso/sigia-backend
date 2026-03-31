@@ -19,6 +19,7 @@ import com.tfg.incidenciasbackend.service.IncidentMessageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import com.tfg.incidenciasbackend.exception.BadRequestException;
+import com.tfg.incidenciasbackend.service.NotificationService;
 
 import java.util.List;
 
@@ -26,6 +27,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class IncidentMessageServiceImpl implements IncidentMessageService {
 
+    private final NotificationService notificationService;
     private final AuthorizationService authorizationService;
     private final CurrentUserService currentUserService;
     private final IncidentEventRepository incidentEventRepository;
@@ -65,6 +67,11 @@ public class IncidentMessageServiceImpl implements IncidentMessageService {
                 "Nuevo mensaje añadido",
                 currentUser
         );
+        if (saved.getVisibility() == MessageVisibility.INTERNAL) {
+            notificationService.notifyInternalMessageAdded(incident, saved);
+        } else {
+            notificationService.notifyPublicMessageAdded(incident, saved);
+        }
 
         return mapToResponse(saved);
     }

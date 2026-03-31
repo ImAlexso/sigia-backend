@@ -1,0 +1,15 @@
+package com.tfg.incidenciasbackend.common.enums;
+
+public enum NotificationType {
+    INCIDENT_CREATED,
+    STATUS_CHANGED,
+    MESSAGE_PUBLIC,
+    MESSAGE_INTERNAL,
+    ATTACHMENT_UPLOADED,
+    PRIORITY_CHANGED,
+    TEAM_CHANGED,
+    TECHNICIAN_ASSIGNED,
+    ASSIGNEE_REMOVED,
+    INCIDENT_RESOLVED,
+    INCIDENT_CLOSED
+}

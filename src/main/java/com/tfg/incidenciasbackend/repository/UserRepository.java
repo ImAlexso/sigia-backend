@@ -19,6 +19,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
            WHERE u.id = :id
            """)
     Optional<User> findByIdWithTeam(@Param("id") Long id);
+
     @Query("""
        SELECT DISTINCT u
        FROM UserRole ur
@@ -31,4 +32,17 @@ public interface UserRepository extends JpaRepository<User, Long> {
        ORDER BY u.firstName, u.lastName
        """)
     List<User> findActiveTechniciansByTeamId(@Param("teamId") Long teamId);
+
+    @Query("""
+       SELECT DISTINCT u
+       FROM UserRole ur
+       JOIN ur.user u
+       JOIN ur.role r
+       LEFT JOIN FETCH u.team
+       WHERE r.name = 'MANAGER'
+         AND u.active = true
+         AND u.team.id = :teamId
+       ORDER BY u.firstName, u.lastName
+       """)
+    List<User> findActiveManagersByTeamId(@Param("teamId") Long teamId);
 }

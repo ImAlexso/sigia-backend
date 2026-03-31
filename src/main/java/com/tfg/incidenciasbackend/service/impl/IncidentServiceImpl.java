@@ -35,6 +35,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import com.tfg.incidenciasbackend.config.AiProperties;
 import com.tfg.incidenciasbackend.service.IncidentAiService;
+import com.tfg.incidenciasbackend.service.NotificationService;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -44,6 +45,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class IncidentServiceImpl implements IncidentService {
 
+    private final NotificationService notificationService;
     private final IncidentAiService incidentAiService;
     private final AiProperties aiProperties;
     private final CurrentUserService currentUserService;
@@ -106,6 +108,7 @@ public class IncidentServiceImpl implements IncidentService {
         );
 
         createTeamAssignedEvent(saved, createdBy);
+        notificationService.notifyIncidentCreated(saved);
 
         return mapToResponse(saved);
     }
@@ -376,7 +379,7 @@ public class IncidentServiceImpl implements IncidentService {
 
         return new PagedIncidentResponse(
                 incidentsPage.getContent().stream()
-                        .map(this::mapToListResponse)
+                        .map(incident -> mapToListResponse(incident, currentUser))
                         .toList(),
                 incidentsPage.getTotalElements(),
                 incidentsPage.getTotalPages(),
@@ -437,17 +440,101 @@ public class IncidentServiceImpl implements IncidentService {
                 incident.getTitle(),
                 incident.getDescription(),
                 incident.getCreatedBy().getEmail(),
+
+                incident.getAssignedTechnician() != null ? incident.getAssignedTechnician().getId() : null,
                 incident.getAssignedTechnician() != null ? incident.getAssignedTechnician().getEmail() : null,
+
                 incident.getCurrentTeam().getName(),
                 incident.getCategory().getName(),
                 incident.getPriority().getName(),
                 incident.getStatus().getName(),
+
                 incident.getResolvedAt(),
                 incident.getClosedAt(),
+
+                canAssignToMe(currentUser, incident),
+                canResolveFromDetail(currentUser, incident),
+                canCloseFromDetail(currentUser, incident),
+
+                canChangePriorityFromDetail(currentUser, incident),
+                canChangeTeamFromDetail(currentUser, incident),
+                canAssignTechnicianFromDetail(currentUser, incident),
+
                 messages,
                 attachments,
                 events
         );
+    }
+
+    private boolean canAssignToMe(User currentUser, Incident incident) {
+        if (!authorizationService.isTechnician(currentUser)) {
+            return false;
+        }
+
+        if ("CLOSED".equals(incident.getStatus().getName())) {
+            return false;
+        }
+
+        if (incident.getCurrentTeam() == null || currentUser.getTeam() == null) {
+            return false;
+        }
+
+        boolean sameTeam = incident.getCurrentTeam().getId().equals(currentUser.getTeam().getId());
+        boolean unassigned = incident.getAssignedTechnician() == null;
+
+        return sameTeam && unassigned;
+    }
+
+    private boolean canResolveFromDetail(User currentUser, Incident incident) {
+        if ("CLOSED".equals(incident.getStatus().getName())) {
+            return false;
+        }
+
+        if ("RESOLVED".equals(incident.getStatus().getName())) {
+            return false;
+        }
+
+        if (incident.getAssignedTechnician() == null) {
+            return false;
+        }
+
+        return authorizationService.canResolveIncident(currentUser, incident);
+    }
+
+    private boolean canCloseFromDetail(User currentUser, Incident incident) {
+        if (!"RESOLVED".equals(incident.getStatus().getName())) {
+            return false;
+        }
+
+        if ("CLOSED".equals(incident.getStatus().getName())) {
+            return false;
+        }
+
+        return authorizationService.canCloseIncident(currentUser, incident);
+    }
+
+    private boolean canChangePriorityFromDetail(User currentUser, Incident incident) {
+        if ("CLOSED".equals(incident.getStatus().getName())) {
+            return false;
+        }
+
+        return authorizationService.canManageIncident(currentUser, incident);
+    }
+
+    private boolean canChangeTeamFromDetail(User currentUser, Incident incident) {
+        if ("CLOSED".equals(incident.getStatus().getName())) {
+            return false;
+        }
+
+        return authorizationService.canManageIncident(currentUser, incident);
+    }
+
+    private boolean canAssignTechnicianFromDetail(User currentUser, Incident incident) {
+        if ("CLOSED".equals(incident.getStatus().getName())) {
+            return false;
+        }
+
+        return authorizationService.canAssignTechnician(currentUser, incident);
     }
 
     private boolean isEventVisibleToCurrentUser(IncidentEvent event, User currentUser) {
@@ -481,6 +568,7 @@ public class IncidentServiceImpl implements IncidentService {
         Incident saved = incidentRepository.save(incident);
 
         createStatusChangedEvent(saved, currentUser, oldStatusName, newStatusName);
+        notificationService.notifyStatusChanged(saved, oldStatusName, newStatusName);
 
         return mapToResponse(saved);
     }
@@ -511,6 +599,7 @@ public class IncidentServiceImpl implements IncidentService {
         Incident saved = incidentRepository.save(incident);
 
         createPriorityChangedEvent(saved, currentUser, oldPriorityName, newPriorityName);
+        notificationService.notifyPriorityChanged(saved, oldPriorityName, newPriorityName);
 
         return mapToResponse(saved);
     }
@@ -539,10 +628,12 @@ public class IncidentServiceImpl implements IncidentService {
         incident.setCurrentTeam(newTeam);
 
         String removedTechnicianEmail = null;
+        User removedTechnician = null;
 
         if (incident.getAssignedTechnician() != null
                 && incident.getAssignedTechnician().getTeam() != null
                 && !incident.getAssignedTechnician().getTeam().getId().equals(newTeam.getId())) {
+            removedTechnician = incident.getAssignedTechnician();
             removedTechnicianEmail = incident.getAssignedTechnician().getEmail();
             incident.setAssignedTechnician(null);
         }
@@ -553,6 +644,11 @@ public class IncidentServiceImpl implements IncidentService {
 
         if (removedTechnicianEmail != null) {
             createAssigneeRemovedEvent(saved, currentUser, removedTechnicianEmail);
+        }
+        notificationService.notifyTeamChanged(saved, oldTeamName, newTeamName, removedTechnician);
+
+        if (removedTechnician != null) {
+            notificationService.notifyAssigneeRemoved(saved, removedTechnician);
         }
 
         return mapToResponse(saved);
@@ -605,6 +701,7 @@ public class IncidentServiceImpl implements IncidentService {
         Incident saved = incidentRepository.save(incident);
 
         createTechnicianAssignedEvent(saved, currentUser, oldTechnician, newTechnician);
+        notificationService.notifyTechnicianAssigned(saved, technician);
 
         return mapToResponse(saved);
     }
@@ -639,6 +736,7 @@ public class IncidentServiceImpl implements IncidentService {
         Incident saved = incidentRepository.save(incident);
 
         createIncidentResolvedEvent(saved, currentUser, oldStatus);
+        notificationService.notifyIncidentResolved(saved);
 
         return mapToResponse(saved);
     }
@@ -677,6 +775,7 @@ public class IncidentServiceImpl implements IncidentService {
         Incident saved = incidentRepository.save(incident);
 
         createIncidentClosedEvent(saved, currentUser, oldStatus);
+        notificationService.notifyIncidentClosed(saved);
 
         return mapToResponse(saved);
     }
@@ -700,14 +799,33 @@ public class IncidentServiceImpl implements IncidentService {
         );
     }
 
-    private IncidentListResponse mapToListResponse(Incident incident) {
+    private IncidentListResponse mapToListResponse(Incident incident, User currentUser) {
+        Long assignedTechnicianId = incident.getAssignedTechnician() != null
+                ? incident.getAssignedTechnician().getId()
+                : null;
+
+        String assignedTechnicianEmail = incident.getAssignedTechnician() != null
+                ? incident.getAssignedTechnician().getEmail()
+                : null;
+
+        boolean isAssignedToCurrentUser = assignedTechnicianId != null
+                && assignedTechnicianId.equals(currentUser.getId());
+
         return new IncidentListResponse(
                 incident.getId(),
                 incident.getReferenceCode(),
                 incident.getTitle(),
                 incident.getStatus().getName(),
                 incident.getPriority().getName(),
-                incident.getCurrentTeam().getName()
+                incident.getCurrentTeam().getName(),
+
+                assignedTechnicianId,
+                assignedTechnicianEmail,
+
+                isAssignedToCurrentUser,
+                canAssignToMe(currentUser, incident),
+
+                incident.getCreatedAt()
         );
     }
 

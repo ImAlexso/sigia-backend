@@ -152,8 +152,32 @@ class IncidentControllerTest {
     void shouldGetAllIncidentsSuccessfully() throws Exception {
         PagedIncidentResponse response = new PagedIncidentResponse(
                 List.of(
-                        new IncidentListResponse(1L, "INC-123", "No funciona Outlook", "OPEN", "MEDIUM", "IT_SUPPORT"),
-                        new IncidentListResponse(2L, "INC-456", "Error de red", "RESOLVED", "HIGH", "NETWORK")
+                        new IncidentListResponse(
+                                1L,
+                                "INC-123",
+                                "No funciona Outlook",
+                                "OPEN",
+                                "MEDIUM",
+                                "IT_SUPPORT",
+                                null,
+                                null,
+                                false,
+                                true,
+                                null
+                        ),
+                        new IncidentListResponse(
+                                2L,
+                                "INC-456",
+                                "Error de red",
+                                "RESOLVED",
+                                "HIGH",
+                                "NETWORK",
+                                7L,
+                                "tecnico1@incidencias.com",
+                                true,
+                                false,
+                                null
+                        )
                 ),
                 2,
                 1,
@@ -172,6 +196,10 @@ class IncidentControllerTest {
                 .andExpect(jsonPath("$.content[0].id").value(1))
                 .andExpect(jsonPath("$.content[0].referenceCode").value("INC-123"))
                 .andExpect(jsonPath("$.content[0].statusName").value("OPEN"))
+                .andExpect(jsonPath("$.content[0].assignedTechnicianId").doesNotExist())
+                .andExpect(jsonPath("$.content[0].assignedTechnicianEmail").doesNotExist())
+                .andExpect(jsonPath("$.content[0].isAssignedToCurrentUser").value(false))
+                .andExpect(jsonPath("$.content[0].canAssignToMe").value(true))
                 .andExpect(jsonPath("$.totalElements").value(2))
                 .andExpect(jsonPath("$.totalPages").value(1))
                 .andExpect(jsonPath("$.page").value(0))
