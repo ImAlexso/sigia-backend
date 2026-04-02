@@ -19,6 +19,7 @@ import com.tfg.incidenciasbackend.repository.IncidentStatusRepository;
 import com.tfg.incidenciasbackend.repository.PriorityRepository;
 import com.tfg.incidenciasbackend.repository.TeamRepository;
 import com.tfg.incidenciasbackend.repository.UserRepository;
+import com.tfg.incidenciasbackend.repository.UserRoleRepository;
 import com.tfg.incidenciasbackend.service.impl.IncidentServiceImpl;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -33,13 +34,25 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
 class IncidentServiceTest {
+
+    @Mock
+    private UserRoleRepository userRoleRepository;
+
+    @Mock
+    private NotificationService notificationService;
+
+    @Mock
+    private IncidentAiService incidentAiService;
+
+    @Mock
+    private AiProperties aiProperties;
 
     @Mock
     private CurrentUserService currentUserService;
@@ -76,12 +89,6 @@ class IncidentServiceTest {
 
     @InjectMocks
     private IncidentServiceImpl incidentService;
-
-    @Mock
-    private IncidentAiService incidentAiService;
-
-    @Mock
-    private AiProperties aiProperties;
 
     @Test
     void shouldThrowWhenResolvingIncidentWithoutAssignedTechnician() {
@@ -149,6 +156,7 @@ class IncidentServiceTest {
         Assertions.assertNotNull(incident.getResolvedAt());
         verify(incidentRepository).save(incident);
         verify(incidentEventRepository).save(any());
+        verify(notificationService).notifyIncidentResolved(incident);
     }
 
     @Test
@@ -256,6 +264,7 @@ class IncidentServiceTest {
         Assertions.assertNotNull(incident.getClosedAt());
         verify(incidentRepository).save(incident);
         verify(incidentEventRepository).save(any());
+        verify(notificationService).notifyIncidentClosed(incident);
     }
 
     @Test
@@ -308,6 +317,8 @@ class IncidentServiceTest {
         Assertions.assertNull(incident.getAssignedTechnician());
         verify(incidentRepository).save(incident);
         verify(incidentEventRepository, times(2)).save(any());
+        verify(notificationService).notifyTeamChanged(incident, "IT_SUPPORT", "NETWORK", technician);
+        verify(notificationService).notifyAssigneeRemoved(incident, technician);
     }
 
     @Test
@@ -509,6 +520,7 @@ class IncidentServiceTest {
 
         verify(incidentAiService, never()).suggestIncidentData(any());
         verify(incidentEventRepository, times(2)).save(any());
+        verify(notificationService).notifyIncidentCreated(any(Incident.class));
     }
 
     @Test
@@ -580,6 +592,7 @@ class IncidentServiceTest {
 
         verify(incidentAiService).suggestIncidentData(any());
         verify(incidentEventRepository, times(4)).save(any());
+        verify(notificationService).notifyIncidentCreated(any(Incident.class));
     }
 
     @Test
@@ -618,6 +631,7 @@ class IncidentServiceTest {
 
         verify(incidentAiService).suggestIncidentData(any());
         verify(incidentEventRepository, times(4)).save(any());
+        verify(notificationService).notifyIncidentCreated(any(Incident.class));
     }
 
     @Test
@@ -654,6 +668,7 @@ class IncidentServiceTest {
 
         verify(incidentAiService, never()).suggestIncidentData(any());
         verify(incidentEventRepository, times(2)).save(any());
+        verify(notificationService).notifyIncidentCreated(any(Incident.class));
     }
 
     private IncidentStatus createStatus(String name) {
@@ -718,7 +733,7 @@ shouldThrowWhenIncidentNotFoundWhileClosing
 
 shouldRemoveAssignedTechnicianWhenChangingToDifferentTeam
 - Comprueba que al cambiar la incidencia a otro equipo se elimina el técnico asignado
-  y se generan dos eventos: cambio de equipo y desasignación.
+  y se generan los eventos/notificaciones esperados.
 
 shouldThrowWhenIncidentNotFoundWhileUpdatingTeam
 - Comprueba que updateIncidentTeam falla si la incidencia no existe.

@@ -15,6 +15,7 @@ import com.tfg.incidenciasbackend.repository.IncidentRepository;
 import com.tfg.incidenciasbackend.service.AuthorizationService;
 import com.tfg.incidenciasbackend.service.BlobStorageService;
 import com.tfg.incidenciasbackend.service.CurrentUserService;
+import com.tfg.incidenciasbackend.service.NotificationService;
 import com.tfg.incidenciasbackend.service.azure.AzureBlobService;
 import com.tfg.incidenciasbackend.service.impl.AttachmentServiceImpl;
 import org.junit.jupiter.api.Assertions;
@@ -36,6 +37,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.eq;
 
 @ExtendWith(MockitoExtension.class)
 class AttachmentServiceTest {
@@ -64,6 +66,9 @@ class AttachmentServiceTest {
     @Mock
     private MultipartFile file;
 
+    @Mock
+    private NotificationService notificationService;
+
     @InjectMocks
     private AttachmentServiceImpl attachmentService;
 
@@ -80,6 +85,9 @@ class AttachmentServiceTest {
         when(file.getOriginalFilename()).thenReturn("evidencia.txt");
         when(file.getContentType()).thenReturn("text/plain");
         when(file.getSize()).thenReturn(123L);
+        when(blobStorageService.uploadFile(any(MultipartFile.class), startsWith("incidents/" + incidentId + "/")))
+                .thenReturn("incidents/" + incidentId + "/evidencia.txt");
+
         when(attachmentRepository.save(any(Attachment.class))).thenAnswer(inv -> {
             Attachment att = inv.getArgument(0);
             att.setId(100L);
@@ -105,6 +113,7 @@ class AttachmentServiceTest {
         verify(blobStorageService).uploadFile(any(MultipartFile.class), startsWith("incidents/" + incidentId + "/"));
         verify(attachmentRepository).save(any(Attachment.class));
         verify(incidentEventRepository).save(any());
+        verify(notificationService).notifyAttachmentUploaded(eq(incident), any(Attachment.class));
     }
 
     @Test

@@ -61,7 +61,7 @@ public class IncidentController {
         return incidentService.getIncidentDetailById(id);
     }
 
-    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
+    @PreAuthorize("hasAnyRole('TECHNICIAN','MANAGER','ADMIN')")
     @PatchMapping("/{id}/status")
     public IncidentResponse updateIncidentStatus(
             @PathVariable Long id,

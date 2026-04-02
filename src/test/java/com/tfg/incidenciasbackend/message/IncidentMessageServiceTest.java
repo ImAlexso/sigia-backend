@@ -1,6 +1,5 @@
 package com.tfg.incidenciasbackend.message;
 
-import com.tfg.incidenciasbackend.common.enums.IncidentEventType;
 import com.tfg.incidenciasbackend.common.enums.MessageVisibility;
 import com.tfg.incidenciasbackend.dto.message.CreateIncidentMessageRequest;
 import com.tfg.incidenciasbackend.dto.message.IncidentMessageResponse;
@@ -16,9 +15,10 @@ import com.tfg.incidenciasbackend.exception.ResourceNotFoundException;
 import com.tfg.incidenciasbackend.repository.IncidentEventRepository;
 import com.tfg.incidenciasbackend.repository.IncidentMessageRepository;
 import com.tfg.incidenciasbackend.repository.IncidentRepository;
-import com.tfg.incidenciasbackend.repository.UserRepository;
+import com.tfg.incidenciasbackend.repository.UserRoleRepository;
 import com.tfg.incidenciasbackend.service.AuthorizationService;
 import com.tfg.incidenciasbackend.service.CurrentUserService;
+import com.tfg.incidenciasbackend.service.NotificationService;
 import com.tfg.incidenciasbackend.service.impl.IncidentMessageServiceImpl;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -33,11 +33,15 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class IncidentMessageServiceTest {
+
+    @Mock
+    private NotificationService notificationService;
 
     @Mock
     private AuthorizationService authorizationService;
@@ -55,7 +59,7 @@ class IncidentMessageServiceTest {
     private IncidentMessageRepository incidentMessageRepository;
 
     @Mock
-    private UserRepository userRepository;
+    private UserRoleRepository userRoleRepository;
 
     @InjectMocks
     private IncidentMessageServiceImpl incidentMessageService;
@@ -83,6 +87,7 @@ class IncidentMessageServiceTest {
         when(incidentRepository.findById(incidentId)).thenReturn(Optional.of(incident));
         when(currentUserService.getCurrentUser()).thenReturn(currentUser);
         when(incidentMessageRepository.save(any(IncidentMessage.class))).thenReturn(savedMessage);
+        when(userRoleRepository.findRoleNamesByUserId(currentUser.getId())).thenReturn(List.of("TECHNICIAN"));
 
         IncidentMessageResponse response = incidentMessageService.addMessage(incidentId, request);
 
@@ -91,9 +96,12 @@ class IncidentMessageServiceTest {
         Assertions.assertEquals("tecnico@incidencias.com", response.getAuthorEmail());
         Assertions.assertEquals("Mensaje público", response.getMessage());
         Assertions.assertEquals("PUBLIC", response.getVisibility());
+        Assertions.assertEquals("TECHNICIAN", response.getAuthorRole());
 
         verify(incidentMessageRepository).save(any(IncidentMessage.class));
         verify(incidentEventRepository).save(any());
+        verify(notificationService).notifyPublicMessageAdded(incident, savedMessage);
+        verify(notificationService, never()).notifyInternalMessageAdded(any(), any());
     }
 
     @Test
@@ -120,14 +128,18 @@ class IncidentMessageServiceTest {
         when(currentUserService.getCurrentUser()).thenReturn(currentUser);
         when(authorizationService.isEndUser(currentUser)).thenReturn(false);
         when(incidentMessageRepository.save(any(IncidentMessage.class))).thenReturn(savedMessage);
+        when(userRoleRepository.findRoleNamesByUserId(currentUser.getId())).thenReturn(List.of("MANAGER"));
 
         IncidentMessageResponse response = incidentMessageService.addMessage(incidentId, request);
 
         Assertions.assertEquals("INTERNAL", response.getVisibility());
         Assertions.assertEquals("Mensaje interno", response.getMessage());
+        Assertions.assertEquals("MANAGER", response.getAuthorRole());
 
         verify(incidentMessageRepository).save(any(IncidentMessage.class));
         verify(incidentEventRepository).save(any());
+        verify(notificationService).notifyInternalMessageAdded(incident, savedMessage);
+        verify(notificationService, never()).notifyPublicMessageAdded(any(), any());
     }
 
     @Test
@@ -146,6 +158,8 @@ class IncidentMessageServiceTest {
         );
 
         Assertions.assertEquals("Incident not found", exception.getMessage());
+        verify(notificationService, never()).notifyPublicMessageAdded(any(), any());
+        verify(notificationService, never()).notifyInternalMessageAdded(any(), any());
     }
 
     @Test
@@ -250,12 +264,14 @@ class IncidentMessageServiceTest {
         when(incidentMessageRepository.findByIncidentId(incidentId))
                 .thenReturn(List.of(publicMessage, internalMessage));
         when(authorizationService.isEndUser(endUser)).thenReturn(true);
+        when(userRoleRepository.findRoleNamesByUserId(20L)).thenReturn(List.of("TECHNICIAN"));
 
         List<IncidentMessageResponse> responses = incidentMessageService.getMessagesByIncidentId(incidentId);
 
         Assertions.assertEquals(1, responses.size());
         Assertions.assertEquals("Mensaje público", responses.get(0).getMessage());
         Assertions.assertEquals("PUBLIC", responses.get(0).getVisibility());
+        Assertions.assertEquals("TECHNICIAN", responses.get(0).getAuthorRole());
     }
 
     @Test
@@ -287,12 +303,16 @@ class IncidentMessageServiceTest {
         when(incidentMessageRepository.findByIncidentId(incidentId))
                 .thenReturn(List.of(publicMessage, internalMessage));
         when(authorizationService.isEndUser(technician)).thenReturn(false);
+        when(userRoleRepository.findRoleNamesByUserId(30L)).thenReturn(List.of("TECHNICIAN"));
+        when(userRoleRepository.findRoleNamesByUserId(31L)).thenReturn(List.of("MANAGER"));
 
         List<IncidentMessageResponse> responses = incidentMessageService.getMessagesByIncidentId(incidentId);
 
         Assertions.assertEquals(2, responses.size());
         Assertions.assertEquals("PUBLIC", responses.get(0).getVisibility());
         Assertions.assertEquals("INTERNAL", responses.get(1).getVisibility());
+        Assertions.assertEquals("TECHNICIAN", responses.get(0).getAuthorRole());
+        Assertions.assertEquals("MANAGER", responses.get(1).getAuthorRole());
     }
 
     @Test
@@ -395,10 +415,12 @@ class IncidentMessageServiceTest {
 TRACKING TESTS
 
 shouldAddPublicMessageSuccessfully
-- Comprueba el flujo feliz al crear un mensaje público.
+- Comprueba el flujo feliz al crear un mensaje público, incluyendo
+  el evento y la notificación pública.
 
 shouldAddInternalMessageSuccessfullyWhenUserIsNotEndUser
-- Comprueba el flujo feliz al crear un mensaje interno por técnico/manager.
+- Comprueba el flujo feliz al crear un mensaje interno por técnico/manager,
+  incluyendo la notificación interna.
 
 shouldThrowWhenIncidentNotFoundWhileAddingMessage
 - Comprueba que addMessage falla si la incidencia no existe.

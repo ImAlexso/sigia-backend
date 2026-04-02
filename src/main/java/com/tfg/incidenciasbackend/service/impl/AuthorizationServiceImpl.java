@@ -86,6 +86,11 @@ public class AuthorizationServiceImpl implements AuthorizationService {
                     && incident.getCurrentTeam().getId().equals(user.getTeam().getId());
         }
 
+        if (isTechnician(user)) {
+            return incident.getAssignedTechnician() != null
+                    && incident.getAssignedTechnician().getId().equals(user.getId());
+        }
+
         return false;
     }
 

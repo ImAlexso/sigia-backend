@@ -4,6 +4,7 @@ import com.tfg.incidenciasbackend.dto.catalog.CategoryResponse;
 import com.tfg.incidenciasbackend.dto.catalog.IncidentStatusResponse;
 import com.tfg.incidenciasbackend.dto.catalog.PriorityResponse;
 import com.tfg.incidenciasbackend.dto.catalog.TeamResponse;
+import com.tfg.incidenciasbackend.dto.catalog.TeamTechnicianResponse;
 import com.tfg.incidenciasbackend.service.CatalogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -40,5 +41,11 @@ public class CatalogController {
     @GetMapping("/teams")
     public List<TeamResponse> getTeams() {
         return catalogService.getTeams();
+    }
+
+    @PreAuthorize("hasAnyRole('TECHNICIAN','MANAGER','ADMIN')")
+    @GetMapping("/teams/{teamId}/technicians")
+    public List<TeamTechnicianResponse> getTechniciansByTeam(@PathVariable Long teamId) {
+        return catalogService.getActiveTechniciansByTeamId(teamId);
     }
 }
