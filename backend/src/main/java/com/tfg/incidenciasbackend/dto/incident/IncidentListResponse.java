@@ -18,6 +18,7 @@ public class IncidentListResponse {
 
     private Long assignedTechnicianId;
     private String assignedTechnicianEmail;
+    private String assignedTechnicianName;
 
     private Boolean isAssignedToCurrentUser;
     private Boolean canAssignToMe;

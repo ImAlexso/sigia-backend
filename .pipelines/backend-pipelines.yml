@@ -1,0 +1,268 @@
+# =========================================================
+# TRIGGERS
+# =========================================================
+# Esta pipeline se ejecuta automáticamente cuando hay cambios
+# en las ramas develop, pre o main, pero solo si esos cambios
+# afectan al backend o a esta pipeline concreta.
+trigger:
+  branches:
+    include:
+      - develop
+      - pre
+      - main
+  paths:
+    include:
+      - backend/**
+      - .pipelines/backend-pipelines.yml
+
+# =========================================================
+# VARIABLES
+# =========================================================
+variables:
+  # Nombre lógico de la imagen Docker
+  IMAGE_NAME: "incidencias-backend"
+
+  # Nombre del Azure Container Registry
+  ACR_NAME: "acrp1204devwe"
+
+  # URL del login server del ACR
+  ACR_LOGIN_SERVER: "acrp1204devwe.azurecr.io"
+
+  # Service Connection de Azure DevOps usada para autenticarse en Azure
+  SERVICE_CONNECTION: "svc-incidencias-dev"
+
+  # Nombre del App Service donde se despliega el backend
+  WEB_APP_NAME: "app-p1204-dev-we"
+
+  # Resource Group donde vive el App Service
+  RESOURCE_GROUP_NAME: "rg-p1204-dev-we"
+
+  # Versión simple del artefacto/aplicación.
+  # No es semver "puro" con tags Git, pero sí una versión única y reutilizable.
+  # Ejemplo: 1.0.12345
+  APP_VERSION: "1.0.$(Build.BuildId)"
+
+# =========================================================
+# STAGES
+# =========================================================
+stages:
+  # =========================================================
+  # STAGE 1 - BUILD, TEST, ARTEFACTO Y DOCKER
+  # =========================================================
+  # Este stage se encarga de:
+  # 1. Preparar Java
+  # 2. Ejecutar tests
+  # 3. Generar el jar
+  # 4. Publicar el jar como artefacto reutilizable
+  # 5. Construir la imagen Docker
+  # 6. Subir la imagen al ACR solo fuera de PR
+  # 7. Generar un resumen para comentar en la PR
+  # =========================================================
+  - stage: BuildAndPush
+    displayName: "Build backend, run tests and build container"
+
+    jobs:
+      # =====================================================
+      # JOB 1 - BUILD / TEST / PACKAGE / DOCKER
+      # =====================================================
+      - job: Build
+        displayName: "Build backend, run tests, package jar and optionally push image"
+        pool:
+          vmImage: "ubuntu-latest"
+
+        steps:
+          # Descarga el código del repositorio
+          - checkout: self
+            persistCredentials: true
+
+          # Instala Java 21 en el agente
+          - task: JavaToolInstaller@0
+            displayName: "Use Java 21"
+            inputs:
+              versionSpec: "21"
+              jdkArchitectureOption: "x64"
+              jdkSourceOption: "PreInstalled"
+
+          # =================================================
+          # TESTS
+          # =================================================
+          # Ejecutamos los tests antes de empaquetar o desplegar.
+          # Si fallan, la pipeline se detiene aquí.
+          - script: |
+              set -euo pipefail
+              chmod +x backend/mvnw
+              cd backend
+              ./mvnw clean test
+            displayName: "Run backend tests"
+
+          # =================================================
+          # PACKAGE JAR
+          # =================================================
+          # Generamos el jar reutilizable.
+          # Aquí saltamos tests porque ya se ejecutaron en el paso anterior.
+          - script: |
+              set -euo pipefail
+              cd backend
+              ./mvnw package -DskipTests
+            displayName: "Package backend jar"
+
+          # =================================================
+          # PUBLICAR EL JAR COMO ARTEFACTO REUTILIZABLE
+          # =================================================
+          # Publicamos el contenido de target para poder reutilizar
+          # el artefacto generado si más adelante se necesita.
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish reusable backend jar artifact"
+            inputs:
+              targetPath: "$(System.DefaultWorkingDirectory)/backend/target"
+              artifact: "backend-jar-$(APP_VERSION)"
+
+          # =================================================
+          # BUILD DOCKER IMAGE
+          # =================================================
+          # Siempre construimos la imagen Docker, también en PR,
+          # para validar que el Dockerfile y la build del contenedor funcionan.
+          #
+          # Se generan dos tags:
+          # - una con versión única (APP_VERSION)
+          # - latest como referencia rápida
+          - script: |
+              set -euo pipefail
+
+              docker build \
+                -t $(ACR_LOGIN_SERVER)/$(IMAGE_NAME):$(APP_VERSION) \
+                -t $(ACR_LOGIN_SERVER)/$(IMAGE_NAME):latest \
+                -f backend/Dockerfile \
+                backend
+            displayName: "Build Docker image"
+
+          # =================================================
+          # PUSH DOCKER IMAGE TO ACR
+          # =================================================
+          # Solo fuera de PR hacemos login en ACR y subimos la imagen.
+          # En PR la construimos, pero no la publicamos para no ensuciar el registry.
+          - task: AzureCLI@2
+            displayName: "Push Docker image to ACR"
+            condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
+            inputs:
+              azureSubscription: $(SERVICE_CONNECTION)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+
+                az acr login --name $(ACR_NAME)
+
+                docker push $(ACR_LOGIN_SERVER)/$(IMAGE_NAME):$(APP_VERSION)
+                docker push $(ACR_LOGIN_SERVER)/$(IMAGE_NAME):latest
+
+          # =================================================
+          # GENERAR RESUMEN PARA PR
+          # =================================================
+          # Este resumen luego se publica como comentario automático en la PR.
+          - bash: |
+              set -euo pipefail
+
+              if [ "$(Build.Reason)" = "PullRequest" ]; then
+                PUSH_RESULT="SKIPPED (PR)"
+              else
+                PUSH_RESULT="SUCCESS"
+              fi
+
+              {
+                echo "Backend pipeline result"
+                echo ""
+                echo "Version: $(APP_VERSION)"
+                echo "Tests: SUCCESS"
+                echo "Build: SUCCESS"
+                echo "Artifact: SUCCESS"
+                echo "Docker: SUCCESS"
+                echo "Push: $PUSH_RESULT"
+              } > "$(System.DefaultWorkingDirectory)/backend-summary.txt"
+            displayName: "Generate backend summary"
+
+          # Publicamos el resumen para que el job siguiente pueda descargarlo
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish backend summary artifact"
+            inputs:
+              targetPath: "$(System.DefaultWorkingDirectory)/backend-summary.txt"
+              artifact: "backend-pr-summary"
+
+      # =====================================================
+      # JOB 2 - COMMENT PR
+      # =====================================================
+      # Solo corre en Pull Requests.
+      # Descarga el resumen y lo publica como comentario real en la PR
+      # reutilizando el script común post_pr_comment.sh
+      - job: CommentPR
+        displayName: "Comment backend result in PR"
+        dependsOn: Build
+        condition: and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'))
+        pool:
+          vmImage: "ubuntu-latest"
+
+        steps:
+          # Descarga el repo porque el script vive dentro del repositorio
+          - checkout: self
+
+          # Descarga el artefacto con el resumen generado en el job Build
+          - task: DownloadPipelineArtifact@2
+            displayName: "Download backend summary artifact"
+            inputs:
+              artifact: "backend-pr-summary"
+              path: "$(Pipeline.Workspace)/backend-pr-summary"
+
+          # Ejecuta el script reutilizable que publica el comentario en la PR
+          - bash: |
+              set -euo pipefail
+              chmod +x scripts/post_pr_comment.sh
+              scripts/post_pr_comment.sh
+            displayName: "Post PR comment with backend summary"
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+              PIPELINE_WORKSPACE: $(Pipeline.Workspace)
+              PR_ID: $(System.PullRequest.PullRequestId)
+              REPO_ID: $(Build.Repository.ID)
+              PROJECT: $(System.TeamProject)
+              ORG_URL: $(System.CollectionUri)
+              COMMENT_TYPE: backend
+              COMMENT_CONTEXT: $(Build.SourceBranchName)
+              SUMMARY_ARTIFACT: backend-pr-summary
+              SUMMARY_FILE_NAME: backend-summary.txt
+
+  # =========================================================
+  # STAGE 2 - DEPLOY EN APP SERVICE
+  # =========================================================
+  # Este stage solo se ejecuta:
+  # - si el stage BuildAndPush ha ido bien
+  # - y si NO estamos en una Pull Request
+  #
+  # Aquí desplegamos la imagen versionada en el App Service.
+  # =========================================================
+  - stage: Deploy
+    displayName: "Deploy to App Service"
+    dependsOn: BuildAndPush
+    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
+
+    jobs:
+      - job: Deploy
+        displayName: "Deploy versioned container to App Service"
+        pool:
+          vmImage: "ubuntu-latest"
+
+        steps:
+          # Actualiza la configuración del App Service para que apunte
+          # a la imagen concreta generada en esta ejecución.
+          - task: AzureCLI@2
+            displayName: "Update App Service container image"
+            inputs:
+              azureSubscription: $(SERVICE_CONNECTION)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+
+                az webapp config container set \
+                  --name $(WEB_APP_NAME) \
+                  --resource-group $(RESOURCE_GROUP_NAME) \
+                  --docker-custom-image-name $(ACR_LOGIN_SERVER)/$(IMAGE_NAME):$(APP_VERSION)

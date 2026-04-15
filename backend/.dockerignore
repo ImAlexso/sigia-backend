@@ -1,7 +1,7 @@
 .git
 .gitignore
+.gitattributes
 .idea
-node_modules
 target/*
 !target/*.jar
 README.md

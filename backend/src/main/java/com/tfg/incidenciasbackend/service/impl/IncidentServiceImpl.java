@@ -835,6 +835,10 @@ public class IncidentServiceImpl implements IncidentService {
                 ? incident.getAssignedTechnician().getEmail()
                 : null;
 
+        String assignedTechnicianName = incident.getAssignedTechnician() != null
+                ? buildUserDisplayName(incident.getAssignedTechnician())
+                : null;
+
         boolean isAssignedToCurrentUser = assignedTechnicianId != null
                 && assignedTechnicianId.equals(currentUser.getId());
 
@@ -848,6 +852,7 @@ public class IncidentServiceImpl implements IncidentService {
 
                 assignedTechnicianId,
                 assignedTechnicianEmail,
+                assignedTechnicianName,
 
                 isAssignedToCurrentUser,
                 canAssignToMe(currentUser, incident),

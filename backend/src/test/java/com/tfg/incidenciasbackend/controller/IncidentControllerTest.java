@@ -161,6 +161,7 @@ class IncidentControllerTest {
                                 "IT_SUPPORT",
                                 null,
                                 null,
+                                null,
                                 false,
                                 true,
                                 null
@@ -174,6 +175,7 @@ class IncidentControllerTest {
                                 "NETWORK",
                                 7L,
                                 "tecnico1@incidencias.com",
+                                "Tecnico Uno",
                                 true,
                                 false,
                                 null
@@ -198,6 +200,7 @@ class IncidentControllerTest {
                 .andExpect(jsonPath("$.content[0].statusName").value("OPEN"))
                 .andExpect(jsonPath("$.content[0].isAssignedToCurrentUser").value(false))
                 .andExpect(jsonPath("$.content[0].canAssignToMe").value(true))
+                .andExpect(jsonPath("$.content[1].assignedTechnicianName").value("Tecnico Uno"))
                 .andExpect(jsonPath("$.totalElements").value(2))
                 .andExpect(jsonPath("$.totalPages").value(1))
                 .andExpect(jsonPath("$.page").value(0))
