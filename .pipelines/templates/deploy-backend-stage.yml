@@ -102,11 +102,7 @@ stages:
     #
     # En PR nunca se despliega.
     # =====================================================
-    condition: and(
-      succeeded(),
-      ne(variables['Build.Reason'], 'PullRequest'),
-      eq(variables['Build.SourceBranch'], '${{ parameters.branch_ref }}')
-    )
+    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'), eq(variables['Build.SourceBranch'], '${{ parameters.branch_ref }}'))
 
     jobs:
       # ===================================================
