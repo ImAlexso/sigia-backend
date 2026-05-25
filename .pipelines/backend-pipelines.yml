@@ -1,9 +1,47 @@
 # =========================================================
+# BACKEND PIPELINE - SIGIA
+# =========================================================
+# Esta pipeline compila, testea, empaqueta y despliega el backend
+# de SIGIA en Azure App Service usando una imagen Docker publicada
+# en Azure Container Registry.
+#
+# Flujo esperado:
+#
+# - PR hacia develop/pre/main:
+#     * Ejecuta tests
+#     * Genera el jar
+#     * Valida el Dockerfile construyendo una imagen local
+#     * Publica un resumen como comentario en la PR
+#     * NO sube imagen a ACR
+#     * NO despliega
+#
+# - Merge/push a develop:
+#     * Despliega en DEV
+#
+# - Merge/push a pre:
+#     * Despliega en PRE
+#
+# - Merge/push a main:
+#     * Despliega en PRO
+#
+# Importante:
+# Los despliegues reales están separados por entorno mediante
+# templates y condiciones de rama. Así evitamos que develop o pre
+# puedan desplegar accidentalmente sobre producción.
+# =========================================================
+
+
+# =========================================================
 # TRIGGERS
 # =========================================================
-# Esta pipeline se ejecuta automáticamente cuando hay cambios
-# en las ramas develop, pre o main, pero solo si esos cambios
-# afectan al backend o a esta pipeline concreta.
+# La pipeline se ejecuta automáticamente cuando hay cambios
+# en las ramas principales del flujo de despliegue.
+#
+# Solo se dispara si los cambios afectan a:
+# - código/configuración del backend
+# - definición de pipelines
+# - scripts auxiliares
+# =========================================================
 trigger:
   branches:
     include:
@@ -13,69 +51,101 @@ trigger:
   paths:
     include:
       - backend/**
-      - .pipelines/backend-pipelines.yml
+      - .pipelines/**
+      - scripts/**
+
 
 # =========================================================
-# VARIABLES
+# PULL REQUEST VALIDATION
+# =========================================================
+# También se ejecuta en PR hacia develop, pre o main.
+#
+# En PR solo se valida:
+# - build
+# - tests
+# - package
+# - docker build
+# - comentario resumen
+#
+# No se sube imagen a ACR ni se despliega en Azure.
+# =========================================================
+pr:
+  branches:
+    include:
+      - develop
+      - pre
+      - main
+  paths:
+    include:
+      - backend/**
+      - .pipelines/**
+      - scripts/**
+
+
+# =========================================================
+# VARIABLES GLOBALES
 # =========================================================
 variables:
-  # Nombre lógico de la imagen Docker
-  IMAGE_NAME: "incidencias-backend"
+  # Nombre lógico de la imagen Docker del backend.
+  # El nombre final publicado en ACR será:
+  # <acr_login_server>/sigia-backend:<tag>
+  IMAGE_NAME: "sigia-backend"
 
-  # Nombre del Azure Container Registry
-  ACR_NAME: "acrp1204devwe"
+  # Service Connection usada por Azure DevOps para autenticarse
+  # contra la suscripción de Azure.
+  SERVICE_CONNECTION: "sc-azure-sigia"
 
-  # URL del login server del ACR
-  ACR_LOGIN_SERVER: "acrp1204devwe.azurecr.io"
-
-  # Service Connection de Azure DevOps usada para autenticarse en Azure
-  SERVICE_CONNECTION: "svc-incidencias-dev"
-
-  # Nombre del App Service donde se despliega el backend
-  WEB_APP_NAME: "app-p1204-dev-we"
-
-  # Resource Group donde vive el App Service
-  RESOURCE_GROUP_NAME: "rg-p1204-dev-we"
-
-  # Versión simple del artefacto/aplicación.
-  # No es semver "puro" con tags Git, pero sí una versión única y reutilizable.
-  # Ejemplo: 1.0.12345
+  # Versión única por ejecución de pipeline.
+  # Ejemplo: 1.0.123
+  #
+  # Esta versión se usa como tag Docker para poder identificar
+  # exactamente qué build está desplegada.
   APP_VERSION: "1.0.$(Build.BuildId)"
+
 
 # =========================================================
 # STAGES
 # =========================================================
 stages:
-  # =========================================================
-  # STAGE 1 - BUILD, TEST, ARTEFACTO Y DOCKER
-  # =========================================================
-  # Este stage se encarga de:
-  # 1. Preparar Java
-  # 2. Ejecutar tests
-  # 3. Generar el jar
-  # 4. Publicar el jar como artefacto reutilizable
-  # 5. Construir la imagen Docker
-  # 6. Subir la imagen al ACR solo fuera de PR
-  # 7. Generar un resumen para comentar en la PR
-  # =========================================================
-  - stage: BuildAndPush
-    displayName: "Build backend, run tests and build container"
+
+  # =======================================================
+  # STAGE 1 - BUILD, TEST, PACKAGE Y VALIDACIÓN DOCKER
+  # =======================================================
+  # Este stage es común a todos los entornos.
+  #
+  # Responsabilidades:
+  # 1. Descargar el código.
+  # 2. Preparar Java 21.
+  # 3. Ejecutar tests.
+  # 4. Generar el jar.
+  # 5. Publicar el jar como artifact.
+  # 6. Validar que el Dockerfile construye correctamente.
+  # 7. Generar resumen para PR.
+  # 8. Comentar la PR si aplica.
+  #
+  # No hace push a ACR.
+  # No despliega en App Service.
+  # =======================================================
+  - stage: BuildAndValidate
+    displayName: "Build, test and validate backend"
 
     jobs:
-      # =====================================================
-      # JOB 1 - BUILD / TEST / PACKAGE / DOCKER
-      # =====================================================
+
+      # ===================================================
+      # JOB 1 - BUILD / TEST / PACKAGE / DOCKER VALIDATION
+      # ===================================================
       - job: Build
-        displayName: "Build backend, run tests, package jar and optionally push image"
+        displayName: "Build backend, run tests and validate Docker image"
         pool:
           vmImage: "ubuntu-latest"
 
         steps:
-          # Descarga el código del repositorio
+          # Descarga el código del repositorio.
           - checkout: self
             persistCredentials: true
 
-          # Instala Java 21 en el agente
+          # Prepara Java 21 en el agente.
+          # El backend usa Java 21, por eso fijamos explícitamente esta versión.
           - task: JavaToolInstaller@0
             displayName: "Use Java 21"
             inputs:
@@ -86,114 +156,106 @@ stages:
           # =================================================
           # TESTS
           # =================================================
-          # Ejecutamos los tests antes de empaquetar o desplegar.
-          # Si fallan, la pipeline se detiene aquí.
+          # Ejecutamos los tests antes de generar la imagen.
+          # Si los tests fallan, la pipeline se detiene aquí.
           - script: |
               set -euo pipefail
+
               chmod +x backend/mvnw
               cd backend
+
               ./mvnw clean test
             displayName: "Run backend tests"
 
           # =================================================
           # PACKAGE JAR
           # =================================================
-          # Generamos el jar reutilizable.
-          # Aquí saltamos tests porque ya se ejecutaron en el paso anterior.
+          # Generamos el jar que luego usará el Dockerfile.
+          #
+          # Saltamos tests aquí porque ya se ejecutaron en el paso anterior.
           - script: |
               set -euo pipefail
+
               cd backend
+
               ./mvnw package -DskipTests
             displayName: "Package backend jar"
 
           # =================================================
-          # PUBLICAR EL JAR COMO ARTEFACTO REUTILIZABLE
+          # PUBLISH JAR ARTIFACT
           # =================================================
-          # Publicamos el contenido de target para poder reutilizar
-          # el artefacto generado si más adelante se necesita.
+          # Publicamos el contenido de backend/target como artifact.
+          #
+          # Este artifact se reutiliza en los stages de despliegue para
+          # construir la imagen final sin tener que recompilar.
           - task: PublishPipelineArtifact@1
-            displayName: "Publish reusable backend jar artifact"
+            displayName: "Publish backend jar artifact"
             inputs:
               targetPath: "$(System.DefaultWorkingDirectory)/backend/target"
-              artifact: "backend-jar-$(APP_VERSION)"
+              artifact: "backend-jar"
 
           # =================================================
-          # BUILD DOCKER IMAGE
+          # VALIDATE DOCKER BUILD
           # =================================================
-          # Siempre construimos la imagen Docker, también en PR,
-          # para validar que el Dockerfile y la build del contenedor funcionan.
+          # Construimos la imagen Docker localmente para validar:
+          # - Dockerfile
+          # - startup.sh
+          # - inclusión del jar
+          # - contexto de build
           #
-          # Se generan dos tags:
-          # - una con versión única (APP_VERSION)
-          # - latest como referencia rápida
+          # En este stage no subimos nada a ACR.
           - script: |
               set -euo pipefail
 
               docker build \
-                -t $(ACR_LOGIN_SERVER)/$(IMAGE_NAME):$(APP_VERSION) \
-                -t $(ACR_LOGIN_SERVER)/$(IMAGE_NAME):latest \
+                -t $(IMAGE_NAME):validation \
                 -f backend/Dockerfile \
                 backend
-            displayName: "Build Docker image"
+            displayName: "Validate Docker build"
 
           # =================================================
-          # PUSH DOCKER IMAGE TO ACR
+          # GENERATE BACKEND SUMMARY
           # =================================================
-          # Solo fuera de PR hacemos login en ACR y subimos la imagen.
-          # En PR la construimos, pero no la publicamos para no ensuciar el registry.
-          - task: AzureCLI@2
-            displayName: "Push Docker image to ACR"
-            condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
-            inputs:
-              azureSubscription: $(SERVICE_CONNECTION)
-              scriptType: bash
-              scriptLocation: inlineScript
-              inlineScript: |
-                set -euo pipefail
-
-                az acr login --name $(ACR_NAME)
-
-                docker push $(ACR_LOGIN_SERVER)/$(IMAGE_NAME):$(APP_VERSION)
-                docker push $(ACR_LOGIN_SERVER)/$(IMAGE_NAME):latest
-
-          # =================================================
-          # GENERAR RESUMEN PARA PR
-          # =================================================
-          # Este resumen luego se publica como comentario automático en la PR.
+          # Generamos un resumen textual del resultado de la validación.
+          #
+          # Este resumen se publica como artifact y luego el job CommentPR
+          # lo usa para crear un comentario automático en la Pull Request.
           - bash: |
               set -euo pipefail
-
-              if [ "$(Build.Reason)" = "PullRequest" ]; then
-                PUSH_RESULT="SKIPPED (PR)"
-              else
-                PUSH_RESULT="SUCCESS"
-              fi
 
               {
                 echo "Backend pipeline result"
                 echo ""
                 echo "Version: $(APP_VERSION)"
                 echo "Tests: SUCCESS"
-                echo "Build: SUCCESS"
-                echo "Artifact: SUCCESS"
-                echo "Docker: SUCCESS"
-                echo "Push: $PUSH_RESULT"
+                echo "Package: SUCCESS"
+                echo "Docker build: SUCCESS"
+                echo "Push: SKIPPED in validation stage"
+                echo "Deploy: SKIPPED in PR"
               } > "$(System.DefaultWorkingDirectory)/backend-summary.txt"
             displayName: "Generate backend summary"
 
-          # Publicamos el resumen para que el job siguiente pueda descargarlo
+          # Publicamos el resumen como artifact para que lo pueda consumir
+          # el job CommentPR.
           - task: PublishPipelineArtifact@1
             displayName: "Publish backend summary artifact"
             inputs:
               targetPath: "$(System.DefaultWorkingDirectory)/backend-summary.txt"
               artifact: "backend-pr-summary"
 
-      # =====================================================
+
+      # ===================================================
       # JOB 2 - COMMENT PR
-      # =====================================================
-      # Solo corre en Pull Requests.
-      # Descarga el resumen y lo publica como comentario real en la PR
-      # reutilizando el script común post_pr_comment.sh
+      # ===================================================
+      # Este job solo se ejecuta en Pull Requests.
+      #
+      # Descarga el resumen generado por el job Build y lo publica
+      # como comentario en la PR usando scripts/post_pr_comment.sh.
+      #
+      # Requiere que el Build Service tenga permiso:
+      # "Contribute to pull requests"
+      # sobre el repositorio.
+      # ===================================================
       - job: CommentPR
         displayName: "Comment backend result in PR"
         dependsOn: Build
@@ -202,19 +264,22 @@ stages:
           vmImage: "ubuntu-latest"
 
         steps:
-          # Descarga el repo porque el script vive dentro del repositorio
+          # Descarga el repo porque el script vive en scripts/.
           - checkout: self
 
-          # Descarga el artefacto con el resumen generado en el job Build
+          # Descarga el artifact con el resumen generado en el job Build.
           - task: DownloadPipelineArtifact@2
             displayName: "Download backend summary artifact"
             inputs:
               artifact: "backend-pr-summary"
               path: "$(Pipeline.Workspace)/backend-pr-summary"
 
-          # Ejecuta el script reutilizable que publica el comentario en la PR
+          # Publica el comentario en la Pull Request.
+          #
+          # El script es genérico y soporta COMMENT_TYPE=backend.
           - bash: |
               set -euo pipefail
+
               chmod +x scripts/post_pr_comment.sh
               scripts/post_pr_comment.sh
             displayName: "Post PR comment with backend summary"
@@ -230,39 +295,79 @@ stages:
               SUMMARY_ARTIFACT: backend-pr-summary
               SUMMARY_FILE_NAME: backend-summary.txt
 
-  # =========================================================
-  # STAGE 2 - DEPLOY EN APP SERVICE
-  # =========================================================
-  # Este stage solo se ejecuta:
-  # - si el stage BuildAndPush ha ido bien
-  # - y si NO estamos en una Pull Request
+
+  # =======================================================
+  # STAGE 2 - DEPLOY DEV
+  # =======================================================
+  # Se ejecuta solo cuando:
+  # - BuildAndValidate ha ido bien.
+  # - NO estamos en Pull Request.
+  # - La rama origen es develop.
   #
-  # Aquí desplegamos la imagen versionada en el App Service.
-  # =========================================================
-  - stage: Deploy
-    displayName: "Deploy to App Service"
-    dependsOn: BuildAndPush
-    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
+  # Despliega la imagen en el App Service de DEV.
+  #
+  # Nota:
+  # Actualmente la infraestructura real desplegada es PRO.
+  # Este stage queda preparado para cuando exista DEV.
+  # =======================================================
+  - template: templates/deploy-backend-stage.yml
+    parameters:
+      stage_name: DeployDev
+      display_name: "Deploy backend to DEV"
+      branch_ref: refs/heads/develop
+      ado_environment: sigia-dev
+      acr_name: acrsigiadevswc
+      acr_login_server: acrsigiadevswc.azurecr.io
+      web_app_name: app-sigia-dev-swc
+      resource_group_name: rg-sigia-dev-swc
 
-    jobs:
-      - job: Deploy
-        displayName: "Deploy versioned container to App Service"
-        pool:
-          vmImage: "ubuntu-latest"
 
-        steps:
-          # Actualiza la configuración del App Service para que apunte
-          # a la imagen concreta generada en esta ejecución.
-          - task: AzureCLI@2
-            displayName: "Update App Service container image"
-            inputs:
-              azureSubscription: $(SERVICE_CONNECTION)
-              scriptType: bash
-              scriptLocation: inlineScript
-              inlineScript: |
-                set -euo pipefail
+  # =======================================================
+  # STAGE 3 - DEPLOY PRE
+  # =======================================================
+  # Se ejecuta solo cuando:
+  # - BuildAndValidate ha ido bien.
+  # - NO estamos en Pull Request.
+  # - La rama origen es pre.
+  #
+  # Despliega la imagen en el App Service de PRE.
+  #
+  # Nota:
+  # Actualmente la infraestructura real desplegada es PRO.
+  # Este stage queda preparado para cuando exista PRE.
+  # =======================================================
+  - template: templates/deploy-backend-stage.yml
+    parameters:
+      stage_name: DeployPre
+      display_name: "Deploy backend to PRE"
+      branch_ref: refs/heads/pre
+      ado_environment: sigia-pre
+      acr_name: acrsigiapreswc
+      acr_login_server: acrsigiapreswc.azurecr.io
+      web_app_name: app-sigia-pre-swc
+      resource_group_name: rg-sigia-pre-swc
 
-                az webapp config container set \
-                  --name $(WEB_APP_NAME) \
-                  --resource-group $(RESOURCE_GROUP_NAME) \
-                  --docker-custom-image-name $(ACR_LOGIN_SERVER)/$(IMAGE_NAME):$(APP_VERSION)
+
+  # =======================================================
+  # STAGE 4 - DEPLOY PRO
+  # =======================================================
+  # Se ejecuta solo cuando:
+  # - BuildAndValidate ha ido bien.
+  # - NO estamos en Pull Request.
+  # - La rama origen es main.
+  #
+  # Despliega la imagen en el App Service de PRO.
+  #
+  # Este entorno está protegido mediante Azure DevOps Environment:
+  # sigia-pro
+  # =======================================================
+  - template: templates/deploy-backend-stage.yml
+    parameters:
+      stage_name: DeployPro
+      display_name: "Deploy backend to PRO"
+      branch_ref: refs/heads/main
+      ado_environment: sigia-pro
+      acr_name: acrsigiaproswc
+      acr_login_server: acrsigiaproswc.azurecr.io
+      web_app_name: app-sigia-pro-swc
+      resource_group_name: rg-sigia-pro-swc
