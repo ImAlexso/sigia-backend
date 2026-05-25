@@ -1,306 +1,409 @@
-# Backend CI/CD Pipeline — Project 9263
+# Backend CI/CD Pipeline — SIGIA
 
-This document describes the CI/CD pipeline used to build, test, package, containerize, and deploy the backend application to Azure.
+This document describes the CI/CD pipeline used to build, test, package, containerize, and deploy the SIGIA backend application to Microsoft Azure.
 
-The pipeline is designed to be **reliable**, **environment-aware**, and **safe by default**, ensuring that only validated and versioned artifacts reach production.
+The pipeline is designed to be **multi-environment**, **safe by default**, and **production-ready**, ensuring that code is validated before it reaches any environment and that deployments are controlled through Azure DevOps.
 
 ---
 
 ## Overview
 
-The backend pipeline automates the full lifecycle of application delivery:
+The backend pipeline automates the delivery lifecycle of the backend application:
 
-1. Build and test the application
-2. Generate a reusable artifact (JAR)
-3. Build a Docker image
-4. Push the image to Azure Container Registry (ACR)
-5. Provide feedback in Pull Requests
-6. Deploy the versioned container to Azure App Service
-
----
-
-## Pipeline Stages
-
-### 1. Build, Test, Package and Docker
-
-This stage ensures code quality and generates all necessary artifacts.
+1. Build and test the backend
+2. Generate a reusable JAR artifact
+3. Validate the Docker image build
+4. Provide feedback in Pull Requests
+5. Build and push a versioned Docker image to Azure Container Registry
+6. Deploy the image to Azure App Service
+7. Separate deployments by environment
 
 ---
 
-### Java Setup
+## Branch and Environment Strategy
 
-- Uses **Java 21**
-- Ensures consistent runtime across environments
+The pipeline supports three deployment environments:
 
----
+| Branch | Environment | Azure DevOps Environment | Purpose |
+|---|---|---|---|
+| `develop` | `dev` | `sigia-dev` | Development |
+| `pre` | `pre` | `sigia-pre` | Pre-production |
+| `main` | `pro` | `sigia-pro` | Production |
 
-### Test Execution
+Expected workflow:
 
-```bash
+```text
+feature/* → Pull Request → main/pre/develop → environment deployment
+
+Pull Requests only validate the backend.
+Deployments only happen after changes are merged into the corresponding branch.
+
+Safety Rules
+
+The pipeline follows these rules:
+
+Pull Requests never deploy.
+Pull Requests never push images to ACR.
+Docker builds are validated in Pull Requests.
+Real deployments only happen after merge.
+Each branch deploys only to its corresponding environment.
+Production deployment is associated with the sigia-pro Azure DevOps Environment.
+
+This prevents accidental deployments to production from development or pre-production branches.
+
+Pipeline Structure
+
+The pipeline is split into two main parts:
+
+.pipelines/
+├── backend-pipelines.yml
+└── templates/
+    └── deploy-backend-stage.yml
+
+scripts/
+└── post_pr_comment.sh
+Main pipeline
+.pipelines/backend-pipelines.yml
+
+Responsible for:
+
+Defining triggers
+Running build and validation
+Running PR feedback
+Calling the deployment template for each environment
+Deployment template
+.pipelines/templates/deploy-backend-stage.yml
+
+Reusable template used to deploy the backend to:
+
+DEV
+PRE
+PRO
+
+Each deployment stage receives its own parameters:
+
+Azure DevOps Environment
+ACR name
+ACR login server
+App Service name
+Resource Group name
+Branch that activates the deployment
+Pipeline Stages
+1. Build and Validate
+
+Stage name:
+
+BuildAndValidate
+
+This stage runs for both Pull Requests and branch pushes.
+
+It performs:
+
+Checkout repository
+Configure Java 21
+Run tests
+Package the backend JAR
+Publish the JAR as a pipeline artifact
+Validate Docker image build
+Generate a backend summary
+Comment the Pull Request when applicable
+Java Setup
+
+The pipeline uses Java 21:
+
+versionSpec: "21"
+
+This ensures the CI/CD environment uses the same Java version expected by the backend application.
+
+Test Execution
+
+Tests are executed with Maven:
+
 ./mvnw clean test
-```
 
-- Runs before packaging
-- Fails the pipeline if any test fails
+If any test fails, the pipeline stops.
 
-#### Why this matters
+Why this matters
+Prevents broken code from being packaged
+Ensures regressions are caught before deployment
+Keeps Pull Request validation meaningful
+Packaging
 
-- Guarantees code correctness before build
-- Prevents broken artifacts from being generated
+After tests pass, the backend is packaged:
 
----
-
-### Packaging
-
-```bash
 ./mvnw package -DskipTests
-```
 
-- Generates the backend JAR
-- Skips tests since they were already executed
+Tests are skipped here because they were already executed in the previous step.
 
----
+The result is a JAR file generated under:
 
-### Artifact Publication
+backend/target/
+Artifact Publication
 
-The pipeline publishes the compiled JAR:
+The compiled backend JAR is published as a pipeline artifact:
 
-- Artifact name: `backend-jar-<version>`
+backend-jar
+Why this matters
 
-#### Why this matters
+The deployment stages can reuse the same validated artifact instead of rebuilding the application again.
 
-- The artifact can be reused independently
-- Enables traceability and reproducibility
+This improves:
 
----
+Traceability
+Reproducibility
+Pipeline consistency
+Docker Build Validation
 
-### Docker Image Build
+The pipeline always validates the Docker image build:
 
-```bash
-docker build -t <image>:<version> -t <image>:latest
-```
+docker build \
+  -t sigia-backend:validation \
+  -f backend/Dockerfile \
+  backend
 
-- Builds image using the generated JAR
-- Creates two tags:
-  - Versioned tag (immutable)
-  - `latest` for convenience
+This runs also in Pull Requests.
 
-#### Important behavior
+Why this matters
 
-- Runs **also in Pull Requests**
+It validates:
 
-#### Why this matters
+Dockerfile correctness
+Build context
+JAR inclusion
+Startup script compatibility
+Container packaging
 
-- Validates Dockerfile correctness early
-- Prevents runtime issues after merge
+No image is pushed to ACR during Pull Request validation.
 
----
+Pull Request Feedback
 
-### Push to Azure Container Registry (ACR)
+When the pipeline runs in a Pull Request, it generates a summary like:
 
-```bash
-docker push <image>:<version>
-docker push <image>:latest
-```
+Backend pipeline result
 
-#### Behavior
-
-- Executed **only outside Pull Requests**
-
-#### Why this matters
-
-- Prevents polluting the registry with unmerged code
-- Keeps registry clean and production-ready
-
----
-
-### PR Feedback
-
-A summary is generated and posted in the Pull Request:
-
-Example content:
-
-```text
-Version: 1.0.12345
+Version: 1.0.123
 Tests: SUCCESS
-Build: SUCCESS
-Artifact: SUCCESS
-Docker: SUCCESS
-Push: SKIPPED (PR)
-```
+Package: SUCCESS
+Docker build: SUCCESS
+Push: SKIPPED in validation stage
+Deploy: SKIPPED in PR
 
-#### Implementation
+The summary is posted as a Pull Request comment using:
 
-- Uses shared script: `post_pr_comment.sh`
-- Publishes pipeline result via Azure DevOps REST API
+scripts/post_pr_comment.sh
 
----
+This script uses the Azure DevOps REST API and requires the Build Service identity to have:
 
-## 2. Deployment Stage
+Contribute to pull requests
 
-This stage deploys the backend to Azure App Service.
+permission on the repository.
 
----
+2. Environment Deployment Stages
 
-### Deployment Behavior
+Deployment stages are defined through the reusable template:
 
-- Runs only if:
-  - Build stage succeeded
-  - Execution is NOT a Pull Request
+.pipelines/templates/deploy-backend-stage.yml
 
----
+The pipeline includes three deployment stages:
 
-### Deployment Mechanism
+DeployDev
+DeployPre
+DeployPro
 
-```bash
-az webapp config container set \
-  --docker-custom-image-name <image>:<version>
-```
+Each stage only runs when its corresponding branch is updated outside a Pull Request.
 
-- Updates the App Service container image
-- Deploys a **specific version**, not `latest`
+Deployment Conditions
 
----
+Each deployment stage runs only if:
 
-### Why this matters
+The build stage succeeded
+The execution is not a Pull Request
+The source branch matches the environment branch
 
-- Ensures deterministic deployments
-- Avoids unexpected changes from mutable tags
-- Enables rollback by selecting previous versions
+Examples:
 
----
+refs/heads/develop → DeployDev
+refs/heads/pre     → DeployPre
+refs/heads/main    → DeployPro
 
-## Versioning Strategy
+This guarantees that each branch can only deploy to its own environment.
 
-```text
-1.0.<BuildId>
-```
+Docker Image Publishing
+
+During a real deployment, the pipeline:
+
+Logs in to the target ACR
+Builds the Docker image
+Tags the image with:
+a versioned tag
+latest
+Pushes both tags to ACR
 
 Example:
 
-```text
-1.0.12345
-```
+acrsigiaproswc.azurecr.io/sigia-backend:1.0.123
+acrsigiaproswc.azurecr.io/sigia-backend:latest
+Versioning Strategy
 
-### Characteristics
+The pipeline uses this version format:
 
-- Unique per pipeline execution
-- Traceable to build logs
-- Suitable for CI/CD environments
+1.0.<BuildId>
 
----
+Example:
 
-## Docker Design
+1.0.123
+Why this matters
 
-### Base Image
+Each deployed image can be traced back to a specific Azure DevOps pipeline execution.
 
-```dockerfile
+This makes deployments easier to audit, debug and roll back.
+
+App Service Deployment
+
+The pipeline updates the App Service container image with the versioned image:
+
+az webapp config container set \
+  --name <app-service-name> \
+  --resource-group <resource-group-name> \
+  --docker-custom-image-name <acr-login-server>/sigia-backend:<version>
+
+Then the App Service is restarted:
+
+az webapp restart \
+  --name <app-service-name> \
+  --resource-group <resource-group-name>
+Environment Configuration
+
+Current production resources:
+
+Component	Production
+Resource Group	rg-sigia-pro-swc
+ACR	acrsigiaproswc
+ACR Login Server	acrsigiaproswc.azurecr.io
+App Service	app-sigia-pro-swc
+Azure DevOps Environment	sigia-pro
+
+Prepared environment naming:
+
+Environment	Resource Group	App Service	ACR
+DEV	rg-sigia-dev-swc	app-sigia-dev-swc	acrsigiadevswc
+PRE	rg-sigia-pre-swc	app-sigia-pre-swc	acrsigiapreswc
+PRO	rg-sigia-pro-swc	app-sigia-pro-swc	acrsigiaproswc
+
+At the time of delivery, production infrastructure has been deployed. DEV and PRE are supported by the pipeline structure and can be activated when their infrastructure exists.
+
+Azure DevOps Environments
+
+The backend pipeline uses Azure DevOps Environments:
+
+sigia-dev
+sigia-pre
+sigia-pro
+
+These environments provide:
+
+Deployment history
+Environment-level visibility
+Approval gates
+Manual checks
+
+Production should require manual approval through:
+
+sigia-pro
+Docker Design
+
+The backend Docker image uses:
+
 eclipse-temurin:21-jre-jammy
-```
 
-- Lightweight runtime image
-- No build tools included
+The JAR is built in the pipeline and copied into the image.
 
----
+Why build outside Docker?
+Faster CI execution
+Clear separation between build and runtime
+Easier artifact reuse
+Better traceability
+Startup Script
 
-### Execution Model
+The container starts through:
 
-- JAR is built in pipeline, not inside container
-- Container is only responsible for execution
+startup.sh
 
----
+The script is responsible for starting the Spring Boot application and supporting runtime configuration.
 
-### Startup Script
+The image also exposes the expected application port and Azure App Service SSH port.
 
-```bash
-java -jar /app/app.jar
-```
+Security Considerations
 
-- Ensures controlled startup
-- Supports additional runtime configuration via `JAVA_OPTS`
+The pipeline follows these security practices:
 
----
+No secrets are stored in the pipeline YAML
+Azure authentication is handled through a Service Connection
+Images are pushed to Azure Container Registry
+Production deployment is protected by Azure DevOps Environment approvals
+Pull Requests cannot deploy
+Pull Requests cannot push images to ACR
+Each branch is mapped to a specific environment
+Required Permissions
 
-### SSH Support (Azure-specific)
+The pipeline requires the Service Connection:
 
-The container includes an SSH server:
+sc-azure-sigia
 
-- Required for Azure App Service custom containers
-- Allows remote diagnostics and debugging
+This identity needs permission to:
 
----
+Push images to ACR
+Update App Service container configuration
+Restart the App Service
 
-## Security Considerations
+The App Service also needs permission to pull images from ACR, usually through:
 
-- No secrets stored in pipeline
-- Uses Azure Service Connection for authentication
-- Container images are versioned and traceable
-- Deployment avoids mutable tags
+AcrPull
 
----
+assigned to its managed identity.
 
-## Design Decisions
+For PR comments, the Build Service requires:
 
-### 1. Build Outside Docker
+Contribute to pull requests
 
-- Faster builds
-- Better control over dependencies
-- Reusable artifact (JAR)
+on the backend repository.
 
----
+Design Decisions
+1. Separate validation from deployment
 
-### 2. Always Build Docker Image
+Pull Requests validate the backend but never deploy.
 
-- Detects Dockerfile issues early
-- Ensures container consistency
+2. Build Docker image in Pull Requests
 
----
+This catches container issues before merge.
 
-### 3. Conditional Push
+3. Push images only after merge
 
-- Avoids polluting ACR with unmerged code
+This avoids polluting ACR with unmerged code.
 
----
+4. Use versioned Docker tags
 
-### 4. Versioned Deployment
+Each deployment references a specific build version.
 
-- Guarantees reproducibility
-- Enables rollback
+5. Use templates for deployment
 
----
+The deployment logic is reused across DEV, PRE and PRO.
 
-### 5. Reusable PR Comment Script
+6. Use Azure DevOps Environments
 
-- Shared with Terraform pipeline
-- Consistent developer experience
+This gives approval control and deployment traceability.
 
----
+Summary
 
-## Summary
+The SIGIA backend pipeline implements a clean multi-environment CI/CD workflow:
 
-This pipeline implements a **robust backend delivery workflow**:
+Build validation
+Test execution
+JAR artifact publication
+Docker build validation
+Pull Request feedback
+Versioned container publishing
+Environment-specific deployments
+Production approval support
 
-- Code validation via tests
-- Artifact generation and reuse
-- Containerization
-- Controlled deployment
-- PR feedback integration
-
-It follows best practices for:
-
-- CI/CD pipelines
-- Container-based deployments
-- Azure App Service integration
-- DevOps automation
-
----
-
-## Future Improvements (Optional)
-
-- Add semantic versioning from Git tags
-- Add container security scanning (Trivy / Snyk)
-- Add post-deploy health checks
-- Implement rollback automation
-- Add multi-environment deployment strategy (dev/pre/pro)
-
----
+It is aligned with a professional GitOps-style workflow where infrastructure and application deployments are controlled through branches, Pull Requests, and Azure DevOps Environments.
