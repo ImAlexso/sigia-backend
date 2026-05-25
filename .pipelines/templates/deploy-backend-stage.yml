@@ -1,0 +1,232 @@
+# =========================================================
+# TEMPLATE - DEPLOY BACKEND STAGE
+# =========================================================
+# Este template reutiliza la lógica de despliegue del backend
+# para los entornos dev, pre y pro.
+#
+# Recibe por parámetros:
+#
+# - stage_name:
+#     Nombre técnico del stage.
+#
+# - display_name:
+#     Nombre visible del stage en Azure DevOps.
+#
+# - branch_ref:
+#     Rama que activa este despliegue.
+#     Ejemplo:
+#       refs/heads/develop
+#       refs/heads/pre
+#       refs/heads/main
+#
+# - ado_environment:
+#     Azure DevOps Environment asociado al despliegue.
+#     Ejemplo:
+#       sigia-dev
+#       sigia-pre
+#       sigia-pro
+#
+# - acr_name:
+#     Nombre del Azure Container Registry.
+#
+# - acr_login_server:
+#     Login server del ACR.
+#     Ejemplo:
+#       acrsigiaproswc.azurecr.io
+#
+# - web_app_name:
+#     Nombre del Azure App Service donde se desplegará el contenedor.
+#
+# - resource_group_name:
+#     Resource Group donde vive el App Service.
+#
+# Importante:
+# El deployment job necesita un environment resoluble antes de ejecutar.
+# Por eso el Azure DevOps Environment se pasa como parámetro fijo
+# del template, igual que hicimos en la pipeline de infraestructura.
+# =========================================================
+
+
+# =========================================================
+# PARAMETERS
+# =========================================================
+parameters:
+  - name: stage_name
+    type: string
+
+  - name: display_name
+    type: string
+
+  - name: branch_ref
+    type: string
+
+  - name: ado_environment
+    type: string
+
+  - name: acr_name
+    type: string
+
+  - name: acr_login_server
+    type: string
+
+  - name: web_app_name
+    type: string
+
+  - name: resource_group_name
+    type: string
+
+
+# =========================================================
+# STAGE
+# =========================================================
+stages:
+  - stage: ${{ parameters.stage_name }}
+    displayName: ${{ parameters.display_name }}
+    dependsOn: BuildAndValidate
+
+    # =====================================================
+    # CONDITION
+    # =====================================================
+    # Este stage solo se ejecuta si:
+    #
+    # 1. El stage BuildAndValidate ha terminado correctamente.
+    # 2. La ejecución NO es una Pull Request.
+    # 3. La rama real de la ejecución coincide con la rama
+    #    asociada al entorno.
+    #
+    # Resultado:
+    #
+    # - develop despliega DEV
+    # - pre despliega PRE
+    # - main despliega PRO
+    #
+    # En PR nunca se despliega.
+    # =====================================================
+    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'), eq(variables['Build.SourceBranch'], '${{ parameters.branch_ref }}'))
+
+    jobs:
+      # ===================================================
+      # DEPLOYMENT JOB
+      # ===================================================
+      # Usamos deployment job para asociar el despliegue a un
+      # Azure DevOps Environment.
+      #
+      # Esto permite:
+      # - approvals
+      # - checks
+      # - histórico de despliegues por entorno
+      #
+      # En PRO, el environment sigia-pro puede exigir aprobación manual.
+      # ===================================================
+      - deployment: DeployBackend
+        displayName: "Build, push and deploy backend container"
+        environment: ${{ parameters.ado_environment }}
+        pool:
+          vmImage: "ubuntu-latest"
+
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # =================================================
+                # CHECKOUT
+                # =================================================
+                # Descarga el repo del backend.
+                #
+                # Necesitamos el repo porque:
+                # - contiene el Dockerfile
+                # - contiene startup.sh
+                # - contiene la estructura backend/
+                # =================================================
+                - checkout: self
+                  persistCredentials: true
+
+                # =================================================
+                # DOWNLOAD BACKEND JAR ARTIFACT
+                # =================================================
+                # Descarga el artifact generado en BuildAndValidate.
+                #
+                # Lo colocamos directamente en backend/target para que
+                # el Dockerfile pueda copiar target/*.jar.
+                # =================================================
+                - task: DownloadPipelineArtifact@2
+                  displayName: "Download backend jar artifact"
+                  inputs:
+                    artifact: "backend-jar"
+                    path: "$(System.DefaultWorkingDirectory)/backend/target"
+
+                # =================================================
+                # BUILD AND PUSH DOCKER IMAGE TO ACR
+                # =================================================
+                # Construye la imagen Docker final y la publica en el
+                # ACR correspondiente al entorno.
+                #
+                # Tags generados:
+                # - APP_VERSION: identifica de forma única esta build.
+                # - latest: referencia rápida al último despliegue.
+                #
+                # Ejemplo:
+                # acrsigiaproswc.azurecr.io/sigia-backend:1.0.123
+                # acrsigiaproswc.azurecr.io/sigia-backend:latest
+                # =================================================
+                - task: AzureCLI@2
+                  displayName: "Build and push Docker image to ACR"
+                  inputs:
+                    azureSubscription: "$(SERVICE_CONNECTION)"
+                    scriptType: "bash"
+                    scriptLocation: "inlineScript"
+                    inlineScript: |
+                      set -euo pipefail
+
+                      az acr login --name "${{ parameters.acr_name }}"
+
+                      docker build \
+                        -t ${{ parameters.acr_login_server }}/$(IMAGE_NAME):$(APP_VERSION) \
+                        -t ${{ parameters.acr_login_server }}/$(IMAGE_NAME):latest \
+                        -f backend/Dockerfile \
+                        backend
+
+                      docker push ${{ parameters.acr_login_server }}/$(IMAGE_NAME):$(APP_VERSION)
+                      docker push ${{ parameters.acr_login_server }}/$(IMAGE_NAME):latest
+
+                # =================================================
+                # UPDATE APP SERVICE CONTAINER IMAGE
+                # =================================================
+                # Actualiza el App Service para que use la nueva imagen
+                # versionada publicada en ACR.
+                #
+                # El App Service debe tener permisos para leer del ACR,
+                # normalmente mediante Managed Identity + AcrPull.
+                # =================================================
+                - task: AzureCLI@2
+                  displayName: "Update App Service container image"
+                  inputs:
+                    azureSubscription: "$(SERVICE_CONNECTION)"
+                    scriptType: "bash"
+                    scriptLocation: "inlineScript"
+                    inlineScript: |
+                      set -euo pipefail
+
+                      az webapp config container set \
+                        --name "${{ parameters.web_app_name }}" \
+                        --resource-group "${{ parameters.resource_group_name }}" \
+                        --docker-custom-image-name "${{ parameters.acr_login_server }}/$(IMAGE_NAME):$(APP_VERSION)"
+
+                # =================================================
+                # RESTART APP SERVICE
+                # =================================================
+                # Reinicia la aplicación para forzar que arranque con
+                # la imagen recién configurada.
+                # =================================================
+                - task: AzureCLI@2
+                  displayName: "Restart App Service"
+                  inputs:
+                    azureSubscription: "$(SERVICE_CONNECTION)"
+                    scriptType: "bash"
+                    scriptLocation: "inlineScript"
+                    inlineScript: |
+                      set -euo pipefail
+
+                      az webapp restart \
+                        --name "${{ parameters.web_app_name }}" \
+                        --resource-group "${{ parameters.resource_group_name }}"
