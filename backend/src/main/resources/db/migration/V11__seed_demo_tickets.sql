@@ -734,4 +734,4 @@ WHERE NOT EXISTS (
       AND n.created_at = v.created_at
 );
 
--- Fin V11
+-- Fin V11__
